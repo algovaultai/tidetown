@@ -8,6 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createWorld, worldToTile, tileToWorld, N, TILE, LAND_Y } from './world.js';
 import { createCity } from './city.js';
 import { TYPES, setNight } from './buildings.js';
+import { createHighlighter } from './highlight.js';
 
 const SLOT_KEY = 'tidetown.slot1';
 const $ = id => document.getElementById(id);
@@ -35,9 +36,6 @@ controls.screenSpacePanning = false;
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 0.92);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
 
 // ---------- game ----------
 let saved = null;
@@ -46,6 +44,11 @@ const params = new URLSearchParams(location.search);
 const seed = saved?.seed ?? (Number(params.get('seed')) || Math.floor(Math.random() * 1e9));
 const world = createWorld(renderer, scene, seed);
 const city = createCity(scene, world, saved);
+const hl = createHighlighter(scene, camera, composer, [world.water, world.sky, city.carGroup, world.grass.mesh]);
+hl.passes.forEach(p => composer.addPass(p));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
 const clampPan = () => { const lim = N * TILE * 0.5; controls.target.x = THREE.MathUtils.clamp(controls.target.x, -lim, lim); controls.target.z = THREE.MathUtils.clamp(controls.target.z, -lim, lim); controls.target.y = 0; };
 
 // ---------- tools ----------
@@ -62,7 +65,7 @@ for (const key of order) {
   b.onclick = () => {
     if (T.locked) return toast('Landmarks come with the Island Pass, coming soon');
     tool = key; document.querySelectorAll('.tool').forEach(x => x.classList.toggle('active', x.dataset.tool === key));
-    setControlMode(); ghostRefresh();
+    setControlMode(); if (key !== 'look') select(null); ghostRefresh();
   };
   toolbar.appendChild(b);
 }
@@ -73,42 +76,81 @@ function setControlMode() {
 }
 setControlMode();
 
-// ---------- picking and the ghost ----------
+// ---------- picking and highlights ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
-function pick(e) {
+function aim(e) {
   const rect = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
+}
+const inGrid = (i, j) => i >= 0 && j >= 0 && i < N && j < N;
+function pick(e) {
+  aim(e);
   const h = ray.intersectObject(world.terrain, false)[0];
   if (h) hit.copy(h.point); else { plane.constant = -LAND_Y; if (!ray.ray.intersectPlane(plane, hit)) return null; }
   const [i, j] = worldToTile(hit.x, hit.z);
-  return i >= 0 && j >= 0 && i < N && j < N ? [i, j] : null;
+  return inGrid(i, j) ? [i, j] : null;
 }
-const ghost = new THREE.Mesh(new THREE.BoxGeometry(TILE * 0.98, 0.12, TILE * 0.98), new THREE.MeshBasicMaterial({ color: 0x7ee2a8, transparent: true, opacity: 0.45, depthWrite: false }));
-ghost.visible = false; ghost.renderOrder = 5; scene.add(ghost);
-let hover = null;
-function ghostAt(t) {
+// The building under the cursor, found on its real shape so tall towers are easy to point at.
+function pickBuilding(e) {
+  aim(e);
+  const list = city.root.children.filter(o => o.userData.tile && city.tiles[o.userData.tile[1] * N + o.userData.tile[0]]?.type !== 'road');
+  const h = ray.intersectObjects(list, true)[0];
+  if (h) { let o = h.object; while (o && !o.userData.tile) o = o.parent; if (o) return o; }
+  const t = pick(e); if (!t) return null;
+  const cur = city.tiles[t[1] * N + t[0]];
+  return cur && cur.type !== 'road' ? cur.obj : null;
+}
+const tilePos = (i, j) => { const p = tileToWorld(i, j); p.y = city.groundY(i, j); return p; };
+
+let hover = null, lastEvent = null;
+function ghostAt(t, e) {
   hover = t;
-  if (!t || tool === 'look') { ghost.visible = false; tip(null); return; }
-  const why = city.check(tool, ...t), p = tileToWorld(...t), k = world.kinds[t[1] * N + t[0]];
-  ghost.position.set(p.x, (k === 'land' ? LAND_Y : 0.45) + 0.1, p.z);
-  ghost.material.color.set(why ? 0xff7a6a : tool === 'bulldoze' ? 0xffb46a : 0x7ee2a8);
-  ghost.visible = true;
+  if (tool === 'look') { hl.hover(e ? pickBuilding(e) : null); return null; }
+  if (!t) { hl.clearCursor(); return null; }
+  const why = city.check(tool, ...t), pos = tilePos(...t);
+  if (tool === 'bulldoze') hl.remove({ pos, obj: city.tiles[t[1] * N + t[0]]?.obj || null });
+  else hl.build({ type: tool, pos, ok: !why, rotY: TYPES[tool].road ? city.faceAngle(...t) : 0 });
   return why;
 }
-function ghostRefresh() { if (hover) ghostAt(hover); }
+function ghostRefresh() { if (lastEvent) ghostAt(hover, lastEvent); }
+
+// ---------- selection card ----------
+const card = $('selcard');
+let selected = null;
+function select(obj) {
+  selected = obj;
+  if (!obj) { hl.select(null); card.classList.remove('show'); return; }
+  const [i, j] = obj.userData.tile, t = city.tiles[j * N + i], T = TYPES[t.type];
+  hl.select(obj, tilePos(i, j));
+  card.querySelector('.ico').textContent = T.icon;
+  card.querySelector('.ico').style.background = T.color + '33';
+  card.querySelector('.name').textContent = T.name;
+  card.querySelector('.meta').textContent = [T.people && `Home for ${T.people}`, T.jobs && `${T.jobs} jobs`, T.joy && 'Makes people happier', `Worth $${T.cost.toLocaleString()}`].filter(Boolean).join(' · ');
+  card.classList.add('show');
+  sfx(760);
+}
+$('sel-remove').onclick = () => {
+  if (!selected) return;
+  const [i, j] = selected.userData.tile; const p = tilePos(i, j);
+  city.place('bulldoze', i, j); hl.ripple(p, hl.colors.remove); sfx(180); select(null); hud();
+};
+$('sel-close').onclick = () => select(null);
+addEventListener('keydown', e => { if (e.key === 'Escape') { select(null); document.querySelector('[data-tool="look"]').click(); } });
 
 // ---------- input: tap to build, drag to paint roads, trees, piers and removal ----------
 let down = null, painting = false, lastTile = null;
 canvas.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || tool === 'look') return;
+  if (e.button !== 0) return;
   if (e.pointerType === 'touch' && activeTouches() > 1) { down = null; return; }
-  down = { x: e.clientX, y: e.clientY, t: pick(e) }; painting = !!TYPES[tool]?.paint; lastTile = null;
+  down = { x: e.clientX, y: e.clientY, t: pick(e) }; lastTile = null;
+  painting = tool !== 'look' && !!TYPES[tool]?.paint;
   if (painting && down.t) tryPlace(down.t);
 });
 canvas.addEventListener('pointermove', e => {
+  lastEvent = e;
   const t = pick(e);
-  const why = ghostAt(t);
+  const why = ghostAt(t, e);
   if (tool !== 'look' && t) tip(why ? why : `${TYPES[tool].name}${TYPES[tool].cost ? ' · $' + TYPES[tool].cost.toLocaleString() : ''}`, e);
   else tip(null);
   if (down && painting && t && (e.buttons & 1 || e.pointerType === 'touch')) tryPlace(t);
@@ -116,10 +158,11 @@ canvas.addEventListener('pointermove', e => {
 canvas.addEventListener('pointerup', e => {
   if (!down) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-  if (!painting && moved < 8 && down.t) { const why = tryPlace(down.t); if (why) toast(why); }
+  if (tool === 'look') { if (moved < 6) select(pickBuilding(e)); }
+  else if (!painting && moved < 8 && down.t) { const why = tryPlace(down.t); if (why) toast(why); }
   down = null; painting = false;
 });
-canvas.addEventListener('pointerleave', () => { ghost.visible = false; tip(null); });
+canvas.addEventListener('pointerleave', () => { hl.clearCursor(); tip(null); lastEvent = null; });
 const touches = new Set();
 canvas.addEventListener('pointerdown', e => e.pointerType === 'touch' && touches.add(e.pointerId), true);
 addEventListener('pointerup', e => touches.delete(e.pointerId), true);
@@ -130,7 +173,12 @@ function tryPlace(t) {
   if (lastTile && lastTile[0] === t[0] && lastTile[1] === t[1]) return null;
   lastTile = t;
   const why = city.place(tool, ...t);
-  if (!why) { sfx(tool === 'bulldoze' ? 180 : 520); hud(); ghostRefresh(); }
+  if (!why) {
+    sfx(tool === 'bulldoze' ? 180 : 520); hud();
+    hl.ripple(tilePos(...t), tool === 'bulldoze' ? hl.colors.remove : hl.colors.ok);
+    if (selected && !selected.parent) select(null);
+    ghostRefresh();
+  }
   return why;
 }
 
@@ -191,11 +239,11 @@ function sfx(f) {
 // ---------- loop ----------
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); bloom.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); bloom.setSize(innerWidth, innerHeight); hl.setSize(innerWidth, innerHeight);
 });
 const clock3 = new THREE.Clock();
 let elapsed = 0, hudT = 0;
-window.__tidetown = { city, world, camera, controls, setTool: k => document.querySelector(`[data-tool="${k}"]`)?.click(), setHour: h => { city.s.hour = h; }, render: () => frame(0) };
+window.__tidetown = { city, world, hl, select, ghostAt, tilePos, camera, controls, setTool: k => document.querySelector(`[data-tool="${k}"]`)?.click(), setHour: h => { city.s.hour = h; }, render: () => frame(0) };
 function frame(dtIn) {
   const dt = dtIn ?? Math.min(clock3.getDelta(), 0.05);
   elapsed += dt;
@@ -203,6 +251,7 @@ function frame(dtIn) {
   city.update(dt, gm, elapsed);
   world.setTime(city.s.hour);
   world.update(dt);
+  hl.update(dt);
   setNight(world.state.night);
   bloom.strength = 0.25 + world.state.night * 0.75;
   clampPan(); controls.update();

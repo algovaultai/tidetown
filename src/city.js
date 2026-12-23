@@ -36,9 +36,11 @@ export function createCity(scene, world, saved) {
   }
 
   function links(i, j) { return DIRS.map(([dx, dz]) => isRoad(i + dx, j + dz)); }
-  function face(obj, i, j) { // turn a building to face its road
-    for (let k = 0; k < 4; k++) { const [dx, dz] = DIRS[k]; if (isRoad(i + dx, j + dz)) { obj.rotation.y = [Math.PI, Math.PI / 2, 0, -Math.PI / 2][k]; return; } }
+  function faceAngle(i, j) { // which way a building turns to face its road
+    for (let k = 0; k < 4; k++) { const [dx, dz] = DIRS[k]; if (isRoad(i + dx, j + dz)) return [Math.PI, Math.PI / 2, 0, -Math.PI / 2][k]; }
+    return 0;
   }
+  function face(obj, i, j) { obj.rotation.y = faceAngle(i, j); }
   function draw(i, j) {
     const t = tiles[idx(i, j)]; if (!t) return;
     if (t.obj) root.remove(t.obj);
@@ -47,13 +49,14 @@ export function createCity(scene, world, saved) {
     const p = tileToWorld(i, j); obj.position.set(p.x, groundY(i, j), p.z);
     obj.userData.tile = [i, j];
     root.add(obj); t.obj = obj;
+    world.grass.setOccupied(i, j, t.type !== 'tree');
   }
   function redrawRoadsAround(i, j) { for (const [dx, dz] of [[0, 0], ...DIRS]) if (isRoad(i + dx, j + dz)) draw(i + dx, j + dz); }
 
   function place(type, i, j, opts = {}) {
     const why = check(type, i, j); if (why) return why;
     if (type === 'bulldoze') {
-      const cur = tiles[idx(i, j)]; root.remove(cur.obj); tiles[idx(i, j)] = null;
+      const cur = tiles[idx(i, j)]; root.remove(cur.obj); tiles[idx(i, j)] = null; world.grass.setOccupied(i, j, false);
       s.money += Math.round(TYPES[cur.type].cost * 0.25);
       redrawRoadsAround(i, j); recount(); return null;
     }
@@ -174,5 +177,5 @@ export function createCity(scene, world, saved) {
 
   if (saved?.tiles) load(saved); else starter();
   recount();
-  return { s, tiles, root, check, place, update, serialize, get cap() { return cap; }, cars };
+  return { s, tiles, root, check, place, update, serialize, get cap() { return cap; }, cars, carGroup, faceAngle, links, groundY };
 }

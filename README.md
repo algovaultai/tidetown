@@ -6,10 +6,13 @@ Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and
 
 ![Tidetown by day](docs/screenshot-day.jpg)
 ![Tidetown at night](docs/screenshot-night.jpg)
+![Placing a building](docs/screenshot-build.jpg)
 
 ## Features
 
 - Procedural islands: every new island has its own coastline, beaches and hill
+- Realistic grass that sways in the wind, with lush and sun-dried patches
+- Glowing hologram previews, soft outlines and a selection card when you pick a building
 - Ocean water with live reflections, a real sky and a full day and night cycle
 - Night lights: windows, street lamps and car headlights glow after sunset
 - Roads that connect on their own, with traffic driving on them

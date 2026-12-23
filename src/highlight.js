@@ -1,0 +1,206 @@
+// Selection and placement highlights: a glowing tile marker, a hologram preview of what you are about to build,
+// soft glowing outlines around buildings, and a ripple when something is placed.
+import * as THREE from 'three';
+import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
+import { TILE } from './world.js';
+import { makeBuilding, makeRoad } from './buildings.js';
+
+const COLORS = { ok: new THREE.Color('#6dffb0'), bad: new THREE.Color('#ff5d52'), remove: new THREE.Color('#ff8a4c'), select: new THREE.Color('#7fd8ff'), hover: new THREE.Color('#ffffff') };
+
+// An outline that skips the ocean and sky, so it costs little and never redraws the reflections.
+class SoftOutline extends OutlinePass {
+  constructor(size, scene, camera, hide) { super(size, scene, camera); this.hideDuring = hide; }
+  render(...a) {
+    const was = this.hideDuring.map(o => o.visible); this.hideDuring.forEach(o => (o.visible = false));
+    super.render(...a);
+    this.hideDuring.forEach((o, k) => (o.visible = was[k]));
+  }
+}
+
+// The tile marker: a soft fill, a thin glowing border and bright corner brackets.
+const markerShader = {
+  uniforms: { uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uStrength: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    uniform vec3 uColor; uniform float uTime; uniform float uStrength; varying vec2 vUv;
+    void main(){
+      vec2 d = abs(vUv - 0.5) * 2.0;
+      float edge = max(d.x, d.y);
+      float pulse = 0.5 + 0.5 * sin(uTime * 3.2);
+      float fill = (0.07 + 0.05 * pulse) * smoothstep(1.0, 0.2, edge) + 0.10 * smoothstep(0.7, 0.98, edge);
+      float border = smoothstep(0.90, 0.955, edge) * (1.0 - smoothstep(0.975, 1.0, edge));
+      float corner = step(0.62, min(d.x, d.y)) * smoothstep(0.86, 0.9, edge) * (1.0 - smoothstep(0.985, 1.0, edge));
+      float a = (fill + border * 0.55 + corner * (0.85 + 0.15 * pulse)) * uStrength;
+      gl_FragColor = vec4(uColor * (1.0 + corner * 0.6), a);
+    }`,
+};
+
+// A short soft column of light rising from the marked tile.
+const beamShader = {
+  uniforms: { uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uStrength: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    uniform vec3 uColor; uniform float uTime; uniform float uStrength; varying vec2 vUv;
+    void main(){
+      float fade = pow(1.0 - vUv.y, 2.2);
+      float shimmer = 0.85 + 0.15 * sin(vUv.y * 30.0 - uTime * 4.0);
+      gl_FragColor = vec4(uColor, fade * 0.16 * shimmer * uStrength);
+    }`,
+};
+
+// The hologram look for the building preview: clear glass with bright edges and slow scan lines.
+function holoMaterial(color, time) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: color }, uTime: time },
+    vertexShader: `
+      varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){
+        vec4 wp = modelMatrix * vec4(position, 1.0); vY = wp.y;
+        vec4 mv = viewMatrix * wp; vV = -mv.xyz;
+        vN = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uTime; varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+        float scan = smoothstep(0.82, 1.0, sin(vY * 22.0 - uTime * 5.0));
+        float a = 0.16 + f * 0.62 + scan * 0.10;
+        gl_FragColor = vec4(uColor * (0.55 + f * 1.1 + scan * 0.4), a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
+  });
+}
+
+export function createHighlighter(scene, camera, composer, hide) {
+  const time = { value: 0 };
+  const size = new THREE.Vector2(innerWidth, innerHeight);
+
+  // two outline layers: one for what the cursor points at, one for the selected building
+  const cursorOutline = new SoftOutline(size, scene, camera, hide);
+  Object.assign(cursorOutline, { edgeStrength: 4, edgeGlow: 0.9, edgeThickness: 1.6, pulsePeriod: 0 });
+  const selectOutline = new SoftOutline(size, scene, camera, hide);
+  Object.assign(selectOutline, { edgeStrength: 9, edgeGlow: 2.2, edgeThickness: 2.6, pulsePeriod: 2.4 });
+  selectOutline.visibleEdgeColor.copy(COLORS.select); selectOutline.hiddenEdgeColor.set('#2a7fa6');
+  cursorOutline.enabled = selectOutline.enabled = false;
+
+  // marker group for the cursor, and one for the selection
+  function makeMarker() {
+    const g = new THREE.Group();
+    const m = new THREE.ShaderMaterial({ ...markerShader, uniforms: THREE.UniformsUtils.clone(markerShader.uniforms), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 1.02, TILE * 1.02).rotateX(-Math.PI / 2), m);
+    plate.position.y = 0.04; plate.renderOrder = 6;
+    const b = new THREE.ShaderMaterial({ ...beamShader, uniforms: THREE.UniformsUtils.clone(beamShader.uniforms), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(TILE * 0.5, TILE * 0.5, 2.6, 4, 1, true).rotateY(Math.PI / 4).translate(0, 1.3, 0), b);
+    beam.scale.set(1.41, 1, 1.41); beam.renderOrder = 7;
+    g.add(plate, beam); g.visible = false; scene.add(g);
+    g.userData = { plate: m, beam: b, target: new THREE.Vector3(), alpha: 0 };
+    return g;
+  }
+  const cursor = makeMarker(), selection = makeMarker();
+
+  // hologram previews, built once per tool
+  const holo = { ok: holoMaterial(COLORS.ok, time), bad: holoMaterial(COLORS.bad, time), remove: holoMaterial(COLORS.remove, time) };
+  const previews = {}; let preview = null, overlay = null;
+  function skin(obj, mat) {
+    obj.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = o.receiveShadow = false; o.renderOrder = 8; } });
+    return obj;
+  }
+  function previewFor(type) {
+    if (!previews[type]) {
+      const o = type === 'road' ? makeRoad([false, false, false, false], 0) : makeBuilding(type, 4242);
+      skin(o, holo.ok); o.visible = false; scene.add(o); previews[type] = o;
+    }
+    return previews[type];
+  }
+
+  const ripples = [];
+  function ripple(pos, color) {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: color.clone() }, uT: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform vec3 uColor; uniform float uT; varying vec2 vUv;
+        void main(){ float r = length(vUv - 0.5) * 2.0; float ring = smoothstep(uT - 0.18, uT, r) * (1.0 - smoothstep(uT, uT + 0.04, r));
+          gl_FragColor = vec4(uColor, ring * (1.0 - uT) * 0.9); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 3, TILE * 3).rotateX(-Math.PI / 2), m);
+    mesh.position.copy(pos).setY(pos.y + 0.06); mesh.renderOrder = 9;
+    scene.add(mesh); ripples.push(mesh);
+  }
+
+  function showMarker(g, pos, color, strength = 1) {
+    if (!g.visible) { g.position.copy(pos); g.userData.alpha = 0; }
+    g.visible = true; g.userData.target.copy(pos); g.userData.goal = strength;
+    g.userData.plate.uniforms.uColor.value.copy(color); g.userData.beam.uniforms.uColor.value.copy(color);
+  }
+  function hideMarker(g) { g.userData.goal = 0; }
+
+  function clearPreview() {
+    if (preview) preview.visible = false; preview = null;
+    if (overlay) { scene.remove(overlay); overlay = null; }
+  }
+
+  return {
+    passes: [selectOutline, cursorOutline],
+    setSize(w, h) { cursorOutline.setSize(w, h); selectOutline.setSize(w, h); },
+    ripple,
+    colors: COLORS,
+
+    // Building tools: marker + hologram of the building, green if it fits, red if not.
+    build({ type, pos, ok, rotY }) {
+      clearPreview();
+      const c = ok ? COLORS.ok : COLORS.bad;
+      showMarker(cursor, pos, c, 1);
+      if (type && type !== 'bulldoze') {
+        preview = previewFor(type);
+        skin(preview, ok ? holo.ok : holo.bad);
+        preview.visible = true; preview.position.copy(pos); preview.rotation.y = rotY || 0;
+        preview.position.y += 0.02;
+        cursorOutline.selectedObjects = [preview];
+        cursorOutline.visibleEdgeColor.copy(c); cursorOutline.hiddenEdgeColor.copy(c).multiplyScalar(0.25);
+        cursorOutline.enabled = true;
+      }
+    },
+    // Remove tool: the building under the cursor glows orange-red.
+    remove({ pos, obj }) {
+      clearPreview();
+      showMarker(cursor, pos, obj ? COLORS.remove : COLORS.bad, obj ? 1 : 0.6);
+      if (obj) {
+        overlay = skin(obj.clone(true), holo.remove); overlay.scale.multiplyScalar(1.015); scene.add(overlay);
+        cursorOutline.selectedObjects = [obj];
+        cursorOutline.visibleEdgeColor.copy(COLORS.remove); cursorOutline.hiddenEdgeColor.copy(COLORS.remove).multiplyScalar(0.25);
+        cursorOutline.enabled = true;
+      } else cursorOutline.enabled = false;
+    },
+    // Look mode: a light white outline on whatever the cursor rests on.
+    hover(obj) {
+      clearPreview(); hideMarker(cursor);
+      cursorOutline.selectedObjects = obj ? [obj] : [];
+      cursorOutline.visibleEdgeColor.copy(COLORS.hover); cursorOutline.hiddenEdgeColor.set('#555555');
+      cursorOutline.enabled = !!obj;
+    },
+    clearCursor() { clearPreview(); hideMarker(cursor); cursorOutline.enabled = false; cursorOutline.selectedObjects = []; },
+    select(obj, pos) {
+      if (!obj) { hideMarker(selection); selectOutline.enabled = false; selectOutline.selectedObjects = []; return; }
+      selectOutline.selectedObjects = [obj]; selectOutline.enabled = true;
+      showMarker(selection, pos, COLORS.select, 0.9);
+    },
+    update(dt) {
+      time.value += dt;
+      for (const g of [cursor, selection]) {
+        const u = g.userData;
+        u.alpha += ((u.goal ?? 0) - u.alpha) * Math.min(1, dt * 14);
+        g.position.lerp(u.target, Math.min(1, dt * 22));
+        u.plate.uniforms.uTime.value = time.value; u.beam.uniforms.uTime.value = time.value;
+        u.plate.uniforms.uStrength.value = u.alpha; u.beam.uniforms.uStrength.value = u.alpha;
+        if (u.alpha < 0.01 && !u.goal) g.visible = false;
+      }
+      if (preview) preview.position.lerp(cursor.position, 1);
+      for (let k = ripples.length - 1; k >= 0; k--) {
+        const r = ripples[k], u = r.material.uniforms.uT; u.value += dt * 1.6;
+        if (u.value >= 1) { scene.remove(r); r.material.dispose(); r.geometry.dispose(); ripples.splice(k, 1); }
+      }
+    },
+  };
+}

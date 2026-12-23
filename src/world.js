@@ -1,6 +1,7 @@
 // The island, the ocean, the sky and the light. Day and night live here too.
 import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
+import { detailTerrain, createGrass } from './grass.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
 export const N = 44;          // tiles per side
@@ -67,25 +68,36 @@ export function classify(shape) {
   return kinds;
 }
 
-function terrainMesh(shape) {
-  const size = N * TILE + 24, seg = N * 3;
+function terrainMesh(shape, seed) {
+  const size = N * TILE + 24, seg = N * 4;
+  const noise = makeNoise(seed + 3);
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
-  const sand = new THREE.Color('#e3cf9d'), wet = new THREE.Color('#b9a678'), grassA = new THREE.Color('#5f9a46'), grassB = new THREE.Color('#7cb357'), rock = new THREE.Color('#8b8577'), sea = new THREE.Color('#2c6f76');
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), gr = new Float32Array(pos.count), c = new THREE.Color(), g2 = new THREE.Color();
+  const sand = new THREE.Color('#e6d3a3'), wet = new THREE.Color('#b19d70'), lush = new THREE.Color('#3f6f2a'), fresh = new THREE.Color('#5e8c3a'), dry = new THREE.Color('#8c8c4e'), dark = new THREE.Color('#33592a'), rock = new THREE.Color('#8a857a'), sea = new THREE.Color('#2c6f76');
   for (let k = 0; k < pos.count; k++) {
     const x = pos.getX(k), z = pos.getZ(k), y = shape.height(x, z);
     pos.setY(k, y);
-    if (y > LAND_Y + 0.4) c.copy(rock).lerp(grassA, Math.max(0, 1 - (y - LAND_Y) / 3));
-    else if (y >= LAND_Y - 0.02) c.copy(grassA).lerp(grassB, (Math.sin(x * 0.31) * Math.cos(z * 0.27) + 1) / 2);
+    // big soft patches of lush, fresh and sun-dried grass
+    const n1 = noise(x * 0.045, z * 0.045, 4), n2 = noise(x * 0.16 + 9, z * 0.16 - 4, 3);
+    g2.copy(lush).lerp(fresh, THREE.MathUtils.clamp(0.5 + n1 * 1.6, 0, 1));
+    g2.lerp(dry, THREE.MathUtils.clamp(n2 * 1.8 - 0.25, 0, 0.55));
+    g2.lerp(dark, THREE.MathUtils.clamp(-n2 * 1.5 - 0.3, 0, 0.5));
+    let gw = 0;
+    if (y > LAND_Y + 0.4) { const t = Math.min(1, (y - LAND_Y - 0.4) / 3.2 + noise(x * 0.3, z * 0.3, 3) * 0.6); c.copy(g2).lerp(rock, THREE.MathUtils.clamp(t, 0, 1)); gw = 1 - THREE.MathUtils.clamp(t, 0, 1); }
+    else if (y >= LAND_Y - 0.02) { c.copy(g2); gw = 1; }
+    else if (y > LAND_Y - 0.35) { const t = (y - LAND_Y + 0.35) / 0.33; c.copy(sand).lerp(g2, t); gw = t; }
     else if (y > 0.1) c.copy(sand);
     else if (y > -1.2) c.copy(wet).lerp(sand, (y + 1.2) / 1.3);
     else c.copy(sea).lerp(wet, Math.max(0, (y + 6) / 5));
-    col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+    col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; gr[k] = gw;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('grassy', new THREE.BufferAttribute(gr, 1));
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 });
+  detailTerrain(mat, size);
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.name = 'terrain';
   return mesh;
@@ -114,8 +126,9 @@ function waterNormals() {
 export function createWorld(renderer, scene, seed) {
   const shape = makeShape(seed);
   const kinds = classify(shape);
-  const terrain = terrainMesh(shape);
+  const terrain = terrainMesh(shape, seed);
   scene.add(terrain);
+  const grass = createGrass(shape, scene);
 
   const water = new Water(new THREE.PlaneGeometry(4000, 4000), {
     textureWidth: 1024, textureHeight: 1024, waterNormals: waterNormals(),
@@ -186,5 +199,5 @@ export function createWorld(renderer, scene, seed) {
     }
   }
 
-  return { shape, kinds, terrain, water, sky, sun, state, setTime, update(dt) { water.material.uniforms.time.value += dt * 0.6; } };
+  return { shape, kinds, terrain, grass, water, sky, sun, state, setTime, update(dt) { water.material.uniforms.time.value += dt * 0.6; grass.update(dt); } };
 }
