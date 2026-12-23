@@ -20,6 +20,12 @@ import { createEnv, SEASONS } from './env.js';
 import { createAudio } from './audio.js';
 import { createCloud } from './cloud.js';
 import { growSave } from './grow.js';
+import { FOLK, say, makeVillager, lampsOn } from './folk.js';
+import { THEMES, theme, useTheme } from './themes.js';
+import { NEWS } from './news.js';
+import { createWild } from './wild.js';
+import { createFx } from './fx.js';
+import { thumbnail } from './thumbs.js';
 import { createNeighbours } from './neighbours.js';
 import { PASS, PERKS, hasPass, previewIslands, tester, testAsFree, setTestAsFree, leaveTester } from './pass.js';
 
@@ -32,7 +38,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 const settings = Object.assign({
   layout: 'builder', invertZoom: false, edgeScroll: false, camSpeed: 1,
   quality: isTouch ? 'balanced' : 'high', tiltShift: true, grain: true,
-  season: 'auto', weather: 'auto', sound: true, volume: 0.6,
+  season: 'auto', weather: 'auto', sound: true, volume: 0.6, music: true, musicVol: 0.6,
 }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch { return {}; } })());
 const saveSettings = () => { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch {} };
 
@@ -73,9 +79,10 @@ if (saved && saved.n === 56) { store.set('tidetown.backup56.' + SLOT_KEY.slice(9
 else if (saved && saved.n !== N) { oldSave = true; saved = null; }
 const seed = saved?.seed ?? (Number(params0.get('seed')) || Math.floor(Math.random() * 1e9));
 
+useTheme(saved?.theme || (params0.get('test') && params0.get('theme'))); if (theme.tree) Object.assign(TYPES.tree, theme.tree);
 if (hasPass) for (const k of ['pagoda', 'pavilion']) TYPES[k].locked = false;
 warmSakura();
-const world = createWorld(renderer, scene, seed, grown ? grown.heights : saved?.heights ? (saved.heights.startsWith('d:') ? H0 => decodeDiff(saved.heights, H0) : decodeHeights(saved.heights)) : null, saved?.shape);
+const world = createWorld(renderer, scene, seed, grown ? grown.heights : saved?.heights ? (saved.heights.startsWith('d:') ? H0 => decodeDiff(saved.heights, H0) : decodeHeights(saved.heights)) : null, saved ? saved.shape : theme.shape);
 if (grown) { // settle the ground under every building at the height it stood on
   const list = (saved.tiles || []).filter(t => t[12] !== undefined && !['road', 'street', 'rail'].includes(t[1])), taken = new Set(); for (const [k, , , , w, d] of list) for (let b = 0; b < (d || 1); b++) for (let a = 0; a < (w || 1); a++) taken.add(k + b * N + a);
   for (const t of list) { const p = tileToWorld(t[0] % N, (t[0] / N) | 0); world.flatten(p.x - 1, p.z - 1, p.x - 1 + (t[4] || 1) * TILE, p.z - 1 + (t[5] || 1) * TILE, t[12], (i, j) => taken.has(j * N + i)); }
@@ -87,20 +94,26 @@ const env = createEnv(scene);
 env.st.override.season = settings.season; env.st.override.weather = settings.weather;
 const petals = createPetals(scene);
 const audio = createAudio();
-let ready = false, lanternsDirty = false;
+let ready = false, lanternsDirty = false, natureDirty = true, natureT = 0;
 const city = createCity(scene, world, saved, {
-  onChange: () => { if (!ready) return; petals.setTrees(city.treeList()); flow.setSprings(city.springList()); lanternsDirty = true; },
+  onChange: () => { if (!ready) return; petals.setTrees(city.treeList()); flow.setSprings(city.springList()); lanternsDirty = true; natureDirty = true; },
   onLevel: (l, opens) => levelUp(l, opens),
   onHarvest: (t, food) => { if (Math.random() < 0.35) toast(`Harvest: +${food} food`); hl.ripple(centreOf(t), hl.colors.ok); },
   onUpgrade: t => { hl.ripple(centreOf(t), hl.colors.select, Math.max(t.w, t.d)); toast(`⭐ A ${city.describe(t).name} was upgraded`); },
   onTrip: (kind, v) => { if (kind !== 'goods') toast(kind === 'train' ? `🚉 A train arrived with visitors: +${Math.round(v)}` : `✈️ A plane landed with visitors: +${v}`); },
-  onTerrain: () => { if (!ready) return; terraformed = true; flow.syncGround(); flow.poke(); },
+  onTerrain: () => { if (!ready) return; terraformed = true; natureDirty = true; flow.syncGround(); flow.poke(); },
   onHungry: () => toast('The village is hungry. Build fields or paddies.', 3600),
-  season: () => env.st.season,
+  season: () => (theme.id === 'frost' ? 2 : env.st.season), // hardy mountain crops grow in the snow
 });
 const flow = createFlow(scene, world, waterNormals());
 city.setFlow(flow);
 const near = createNeighbours(scene, world);
+const wild = createWild(scene, world, seed), fx = createFx(scene, world, seed);
+// plants make room for buildings, and chimneys start to smoke, shortly after something changes
+function natureStep(dt) {
+  if (!natureDirty || (natureT -= dt) > 0) return; natureDirty = false; natureT = 0.4;
+  wild.refresh(k => !!city.tiles[k]); const b = new THREE.Box3(); fx.setHomes(city.homes.map(t => { if (t.obj.userData.topY === undefined) { b.setFromObject(t.obj); t.obj.userData.topY = b.max.y - t.obj.position.y; } const p = t.obj.position; return [p.x + ((t.k % 5) - 2) * 0.12, p.y + t.obj.userData.topY - 0.12, p.z + ((t.k % 3) - 1) * 0.12]; }));
+}
 petals.setTrees(city.treeList());
 flow.setSprings(city.springList());
 ready = true; terraformed = true;
@@ -117,11 +130,11 @@ const rays = createGodRays(); composer.addPass(rays);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.55, 0.9);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-const cine = createCinematic(); composer.addPass(cine);
+const cine = createCinematic(); composer.addPass(cine); cine.uniforms.uLow.value.set(theme.grade[0]); cine.uniforms.uHigh.value.set(theme.grade[1]);
 // Shadows and the sea's mirror image change slowly, so they are redrawn every few frames instead of every frame.
 renderer.shadowMap.autoUpdate = false;
 let frameN = 0;
-{ const mirror = world.water.onBeforeRender, skip = [world.grass.mesh, petals.mesh]; let last = -9;
+{ const mirror = world.water.onBeforeRender, skip = [world.grass.mesh, petals.mesh, fx.root, wild.root]; let last = -9;
   world.water.onBeforeRender = (r, s, c) => { if (frameN - last < 2) return; last = frameN; const v = skip.map(o => o.visible); skip.forEach(o => (o.visible = false)); mirror(r, s, c); skip.forEach((o, k) => (o.visible = v[k])); }; }
 // If the computer cannot keep up, the picture is drawn slightly smaller until it can.
 let ratio = 1, slowT = 0, slowN = 0;
@@ -140,6 +153,7 @@ function applyQuality() {
   world.grass.setDensity(q === 'high' ? 1 : q === 'balanced' ? 0.55 : 0.25);
   world.sun.shadow.mapSize.set(q === 'low' ? 1024 : 2048, q === 'low' ? 1024 : 2048);
   if (world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
+  wild.setAmount(q === 'high' ? 1 : q === 'balanced' ? 0.7 : 0.35); natureDirty = true;
   setRatio(1); renderer.shadowMap.needsUpdate = true;
   composer.setSize(innerWidth, innerHeight);
   cine.uniforms.uBlur.value = settings.tiltShift ? 1 : 0;
@@ -161,31 +175,47 @@ applyQuality();
 const clampPan = () => { const lim = N * TILE * 1.05; controls.target.x = THREE.MathUtils.clamp(controls.target.x, -lim, lim); controls.target.z = THREE.MathUtils.clamp(controls.target.z, -lim, lim); controls.target.y = THREE.MathUtils.lerp(controls.target.y, Math.max(0, world.heightAt(controls.target.x, controls.target.z)) * 0.6, 0.05); };
 
 // ---------- tools ----------
+const ico = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const CATS = {
-  build: { name: 'Homes', icon: '🏠', tools: ['road', 'street', 'house', 'tower', 'apartment'] },
-  work: { name: 'Work', icon: '🛍️', tools: ['shop', 'store', 'office', 'offices', 'farm', 'paddy', 'mine'] },
-  city: { name: 'Services', icon: '🏥', tools: ['school', 'police', 'fire', 'hospital'] },
-  move: { name: 'Transport', icon: '🚉', tools: ['road', 'street', 'post', 'depot', 'rail', 'station', 'airport', 'pier'] },
-  nature: { name: 'Nature', icon: '🌸', tools: ['tree', 'park', 'pond', 'torii', 'temple', 'pagoda', 'pavilion'] },
-  land: { name: 'Land', icon: '⛰️', tools: ['raise', 'lower', 'level', 'smooth', 'spring'] },
+  build: { name: 'Homes', icon: ico('<path d="M3 11.5 12 4l9 7.500"/><path d="M5.500 9.800V20h13V9.800"/><path d="M10 20v-5.500h4V20"/>'), tools: ['house', 'tower', 'apartment'] },
+  roads: { name: 'Roads', icon: ico('<path d="M8 3 4 21M16 3l4 18"/><path d="M12 4v3M12 10.500v3M12 17v3"/>'), tools: ['road', 'street', 'rail'] },
+  work: { name: 'Work', icon: ico('<path d="M4 10v10h16V10"/><path d="M3 10l1.800-6h14.400L21 10a2.600 2.600 0 0 1-4.500 1.200 3 3 0 0 1-4.500 0 3 3 0 0 1-4.500 0A2.600 2.600 0 0 1 3 10z"/><path d="M9.500 20v-4.500h5V20"/>'), tools: ['shop', 'store', 'office', 'offices', 'farm', 'paddy', 'mine'] },
+  city: { name: 'Services', icon: ico('<path d="M12 3l7.500 3v5.500c0 4.600-3.200 7.900-7.500 9.500-4.300-1.600-7.500-4.900-7.500-9.500V6z"/><path d="M12 8.500v6M9 11.500h6"/>'), tools: ['school', 'police', 'fire', 'hospital', 'post'] },
+  move: { name: 'Transport', icon: ico('<rect x="5.500" y="3.500" width="13" height="13" rx="3"/><path d="M5.500 10.500h13M9 13.600h.01M15 13.600h.01M8.500 16.500 6 20.500M15.500 16.500l2.500 4"/>'), tools: ['depot', 'station', 'airport', 'pier'] },
+  nature: { name: 'Nature', icon: ico('<path d="M12 21v-7"/><path d="M12 14.500c-4.200 0-6.500-2.200-6.500-5.200C5.500 6 8.500 3 12 3s6.500 3 6.500 6.300c0 3-2.300 5.200-6.500 5.200z"/><path d="M12 11l2.500-2.300"/>'), tools: ['tree', 'park', 'pond', 'torii', 'temple', 'pagoda', 'pavilion'] },
+  land: { name: 'Landscape', icon: ico('<path d="M2.500 19.500 9 7l4.200 7.600L15.500 11l6 8.500z"/><path d="M7.300 10.300l1.700 1.500 1.600-1.300"/>'), tools: ['raise', 'lower', 'level', 'smooth', 'spring'] },
 };
 // what the next building will look like
-const plan = { style: settings.style || 'japan', floors: 10, rot: null, variant: Math.floor(Math.random() * 1e6) };
+const plan = { style: settings.style || theme.styles[0], floors: 10, rot: null, variant: Math.floor(Math.random() * 1e6) };
 let tool = 'look', cat = 'build';
 const toolbar = $('toolbar'), cats = $('cats');
-for (const [k, c] of Object.entries(CATS)) {
-  const b = document.createElement('button'); b.className = 'cat' + (k === cat ? ' active' : ''); b.dataset.cat = k;
-  b.innerHTML = `<span>${c.icon}</span>${c.name}`;
-  b.onclick = () => { cat = k; renderTools(); document.querySelectorAll('.cat').forEach(x => x.classList.toggle('active', x.dataset.cat === k)); };
-  cats.appendChild(b);
+let panelOpen = false;
+const catButton = (key, name, icon, click) => { const b = document.createElement('button'); b.className = 'cat'; b.dataset.cat = key; b.title = name; b.setAttribute('aria-label', name); b.innerHTML = icon + `<span>${name}</span>`; b.onclick = click; cats.appendChild(b); return b; };
+catButton('look', 'Look', ico('<path d="M5 3.500l13 8-5.600 1.400L9.500 19z"/>'), () => { openPanel(null); pickTool('look'); });
+for (const [k, c] of Object.entries(CATS)) catButton(k, c.name, c.icon, () => openPanel(panelOpen && cat === k ? null : k));
+catButton('bulldoze', 'Remove', ico('<path d="M4 7h16M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10 11v5.500M14 11v5.500"/>'), () => { openPanel(null); pickTool('bulldoze'); });
+function openPanel(k) { panelOpen = !!k; if (k) { cat = k; $('panel-name').textContent = CATS[k].name; renderTools(); } else if (tool !== 'look' && tool !== 'bulldoze') pickTool('look'); $('panel').classList.toggle('show', panelOpen); markCats(); }
+function markCats() { document.querySelectorAll('.cat').forEach(x => x.classList.toggle('active', x.dataset.cat === (panelOpen ? cat : tool))); }
+$('panel-close').onclick = () => openPanel(null);
+// everything that floats above the bar follows its height
+new ResizeObserver(() => document.documentElement.style.setProperty('--dock', $('dock').offsetHeight + 'px')).observe($('dock'));
+
+// pictures of the buildings, taken inside the game one at a time while there is a quiet moment
+const shots = new Map(), queue = []; let shotT = 0;
+const shotKey = key => (TYPES[key].styled ? key + ':' + plan.style : key), canShoot = key => TYPES[key] && !TYPES[key].terra && !TYPES[key].line && key !== 'bulldoze';
+function thumbStep() {
+  if (!queue.length || performance.now() < shotT) return; const key = queue.shift(), id = shotKey(key); if (!shots.has(id)) { const T = TYPES[key], [w, d] = T.fix || (T.size ? (key === 'house' ? [2, 2] : key === 'store' ? [2, 1] : [1, 1]) : [1, 1]); shots.set(id, thumbnail(renderer, scene, world, makeBuilding(key, { w, d, style: plan.style, floors: T.floors ? 9 : 0, variant: 5, lv: 2 }))); }
+  document.querySelectorAll(`.tool[data-shot="${id}"] .pic`).forEach(p => { p.style.backgroundImage = `url(${shots.get(id)})`; p.textContent = ''; }); shotT = performance.now() + 60;
 }
+
 function toolButton(key) {
-  const T = key === 'look' ? { name: 'Look', icon: '✋', cost: 0, color: '#9fb3c8', tip: 'Look around and pick buildings' } : TYPES[key];
+  const T = TYPES[key], id = canShoot(key) ? shotKey(key) : '', url = shots.get(id);
   const b = document.createElement('button');
   b.className = 'tool' + (T.locked ? ' locked' : '') + (key === tool ? ' active' : '');
   b.dataset.tool = key;
-  const price = key === 'look' || key === 'bulldoze' ? '&nbsp;' : T.terra ? 'brush' : T.size ? `${specOf(key).cost.toLocaleString()}+` : `${T.cost.toLocaleString()}${T.stone ? ` +${T.stone}🪨` : ''}`;
-  b.innerHTML = `<span class="ico" style="background:${T.color}33">${T.icon}</span><span class="name">${T.name}</span><span class="price">${price}</span>${T.locked ? '<span class="lock">PASS</span>' : ''}<span class="soonlock"></span>`;
+  if (id) { b.dataset.shot = id; if (!url) queue.push(key); }
+  const price = T.terra ? 'brush' : T.size ? `${specOf(key).cost.toLocaleString()}+` : `${T.cost.toLocaleString()}${T.stone ? ` +${T.stone}🪨` : ''}`;
+  b.innerHTML = `<span class="pic"${url ? ` style="background-image:url(${url})"` : ` style="--c:${T.color}"`}>${url ? '' : T.icon}</span><span class="name">${T.name}</span><span class="price">${price}</span>${T.locked ? '<span class="lock">PASS</span>' : ''}<span class="soonlock"></span>`;
   b.title = T.tip || '';
   b.onclick = () => {
     if (T.locked) return openPass(`${T.name} comes with the Island Pass.`);
@@ -195,11 +225,9 @@ function toolButton(key) {
   return b;
 }
 function renderTools() {
-  toolbar.innerHTML = '';
-  toolbar.appendChild(toolButton('look'));
+  toolbar.innerHTML = ''; queue.length = 0;
   CATS[cat].tools.forEach(k => toolbar.appendChild(toolButton(k)));
-  toolbar.appendChild(toolButton('bulldoze'));
-  refreshLocks();
+  toolbar.scrollLeft = 0; refreshLocks();
 }
 function refreshLocks() {
   document.querySelectorAll('.tool').forEach(b => { const T = TYPES[b.dataset.tool], l = T && T.lvl && !city.unlocked(b.dataset.tool); b.classList.toggle('gated', !!l); const sl = b.querySelector('.soonlock'); if (sl) sl.textContent = l ? `Lv ${T.lvl}` : ''; });
@@ -208,7 +236,7 @@ function refreshLocks() {
 function renderOptions() {
   const T = TYPES[tool], box = $('opts'), show = T && !T.terra && !T.line && !T.paint && (T.styled || T.floors || T.road); box.classList.toggle('show', !!show); if (!show) return;
   const st = $('opt-styles'); st.style.display = T.styled ? '' : 'none'; st.innerHTML = '';
-  if (T.styled) for (const [k, s] of Object.entries(STYLES)) { const b = document.createElement('button'); b.className = 'chip' + (k === plan.style ? ' active' : ''); b.innerHTML = `<span>${s.icon}</span>${s.name}`; b.onclick = () => { plan.style = settings.style = k; saveSettings(); renderOptions(); ghostRefresh(); }; st.appendChild(b); }
+  if (T.styled) for (const [k, s] of Object.entries(STYLES)) { const b = document.createElement('button'); b.className = 'chip' + (k === plan.style ? ' active' : ''); b.innerHTML = `<span>${s.icon}</span>${s.name}`; b.onclick = () => { plan.style = settings.style = k; saveSettings(); renderOptions(); renderTools(); ghostRefresh(); }; st.appendChild(b); }
   $('opt-floors-row').style.display = T.floors ? '' : 'none';
   if (T.floors) { const f = $('opt-floors'); f.min = T.floors[0]; f.max = T.floors[1]; plan.floors = Math.min(T.floors[1], Math.max(T.floors[0], plan.floors)); f.value = plan.floors; $('opt-floors-v').textContent = plan.floors; }
   $('opt-size').textContent = T.size ? 'Drag on the land to set the size' : T.fix ? `Takes ${T.fix[0]} by ${T.fix[1]} tiles` : 'Click to place';
@@ -219,7 +247,7 @@ const turnPlan = () => { plan.rot = plan.rot === null ? 0 : plan.rot === 3 ? nul
 $('opt-turn').onclick = turnPlan;
 function pickTool(key) {
   tool = key; document.querySelectorAll('.tool').forEach(x => x.classList.toggle('active', x.dataset.tool === key));
-  setControlMode(); if (key !== 'look') select(null);
+  markCats(); setControlMode(); if (key !== 'look') select(null);
   $('brush').classList.toggle('show', !!TYPES[key]?.terra);
   look.uBrush.value.w = 0; hl.line([]); renderOptions(); ghostRefresh();
 }
@@ -228,8 +256,8 @@ function setControlMode() {
   const building = tool !== 'look';
   const classic = settings.layout === 'classic';
   controls.mouseButtons = building
-    ? (classic ? { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } : { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE })
-    : (classic ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } : { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE });
+    ? (classic ? { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } : { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE })
+    : (classic ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } : { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE });
   controls.touches = building ? { ONE: null, TWO: THREE.TOUCH.DOLLY_PAN } : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
   controls.zoomSpeed = (settings.invertZoom ? -1 : 1) * 1.1;
   controls.rotateSpeed = 0.8 * settings.camSpeed; controls.panSpeed = settings.camSpeed;
@@ -295,6 +323,34 @@ function ghostAt(t, e) {
   return why;
 }
 function ghostRefresh() { if (lastEvent) ghostAt(hover, lastEvent); }
+
+// ---------- meeting villagers: tap one and they stop, turn to you and talk ----------
+let met = null, following = false; const vp = new THREE.Vector3();
+function pickVillager(e) {
+  const rect = canvas.getBoundingClientRect(); let best = null, bd = e.pointerType === 'touch' ? 34 : 22;
+  for (const w of city.walkers) {
+    vp.copy(w.mesh.position); vp.y += 0.2; const far = vp.distanceTo(camera.position); if (far > 60) continue;
+    const size = 0.4 / (2 * far * Math.tan(camera.fov * Math.PI / 360)) * rect.height, v = vp.clone().project(camera), d = Math.hypot((v.x + 1) / 2 * rect.width + rect.left - e.clientX, (1 - v.y) / 2 * rect.height + rect.top - e.clientY) - size * 0.4;
+    if (v.z < 1 && d < bd && !hidden(vp, far)) { bd = d; best = w; }
+  }
+  return best;
+}
+const hidden = (p, far) => { ray.set(camera.position, p.clone().sub(camera.position).normalize()); ray.far = far - 0.6; const h = ray.intersectObjects(city.root.children.filter(o => o.userData.tile && Math.hypot(o.position.x - p.x, o.position.z - p.z) < 14), true).length > 0; ray.far = Infinity; return h; };
+function meet(w) {
+  if (met) city.holdWalker(met, undefined); follow(false); met = w; $('folkcard').classList.toggle('show', !!w); if (!w) return;
+  select(null); audio.click(660); city.holdWalker(w, Math.atan2(camera.position.x - w.mesh.position.x, camera.position.z - w.mesh.position.z));
+  const p = FOLK[w.id]; $('folk-img').src = p.img; $('folk-img').alt = p.name; $('folk-name').textContent = p.name; $('folk-job').textContent = p.job; talk();
+}
+function talk() { const types = new Set([...city.blds].map(t => t.type)); $('folk-say').textContent = say(met.id, { food: city.s.food, people: Math.floor(city.s.people), cap: city.cap, harmony: city.s.harmony, has: t => types.has(t), night: world.state.night > 0.6, rain: env.st.rain > 0.2, snow: env.st.snowFall > 0.2 }); }
+function follow(on) { following = on; controls.minDistance = on ? 2.2 : 6; $('folk-follow').textContent = on ? 'Stop following' : 'Walk with them'; if (on) { city.holdWalker(met, undefined); fly = null; } }
+$('folk-talk').onclick = () => { talk(); audio.click(700); };
+$('folk-follow').onclick = () => follow(!following);
+$('folk-close').onclick = () => meet(null);
+function folkStep(dt) {
+  if (!met) return; if (met.gone || tool !== 'look') return meet(null); if (!following) return;
+  const k = 1 - Math.exp(-dt * 5), t = vp.copy(met.mesh.position).setY(met.mesh.position.y + 0.22), off = camera.position.clone().sub(controls.target); off.setLength(THREE.MathUtils.lerp(off.length(), Math.min(off.length(), 3.4), k * 0.5));
+  controls.target.lerp(t, k); camera.position.copy(controls.target).add(off); camera.position.y = Math.max(camera.position.y, world.heightAt(camera.position.x, camera.position.z) + 0.3);
+}
 
 // ---------- selection card ----------
 const card = $('selcard');
@@ -374,7 +430,7 @@ addEventListener('pointerup', e => {
   brushActive = false;
   if (!down) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-  if (tool === 'look') { if (moved < 6 && e.target === canvas) select(pickBuilding(e)); }
+  if (tool === 'look') { if (moved < 6 && e.target === canvas) { const w = pickVillager(e); if (w) meet(w); else { meet(null); select(pickBuilding(e)); } } }
   else if (TYPES[tool]?.line && down.t) {
     const end = pick(e) || down.t;
     const { list } = previewLine(down.t, end);
@@ -384,6 +440,10 @@ addEventListener('pointerup', e => {
   } else if (!painting && !TYPES[tool]?.terra && down.t && e.target === canvas) { const why = placePlot(pick(e) || down.t); if (why) toast(why, 2600); }
   down = null; painting = false; ghostRefresh();
 });
+// a right click (without dragging) puts the tool away, like in most city builders
+let rc = null; canvas.addEventListener('pointerdown', e => { rc = e.button === 2 ? [e.clientX, e.clientY] : null; }, true);
+addEventListener('pointerup', e => { if (e.button === 2 && rc && Math.hypot(e.clientX - rc[0], e.clientY - rc[1]) < 5) { if (tool !== 'look') pickTool('look'); else { select(null); meet(null); } } rc = null; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerleave', () => { hl.clearCursor(); tip(null); lastEvent = null; look.uBrush.value.w = 0; });
 const touches = new Set();
 canvas.addEventListener('pointerdown', e => e.pointerType === 'touch' && touches.add(e.pointerId), true);
@@ -431,8 +491,10 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || !started || sheets().length) return;
   keys.add(e.key.toLowerCase());
   if (e.key.toLowerCase() === 't') turnPlan();
-  if (e.key === 'Escape') { select(null); pickTool('look'); }
-  if (e.key === ' ') { e.preventDefault(); speedI = (speedI + 1) % speeds.length; $('btn-speed').textContent = speeds[speedI] ? speeds[speedI] + 'x' : '❚❚'; }
+  if (e.key === 'Escape') { if (tool === 'look' && panelOpen) openPanel(null); select(null); pickTool('look'); }
+  if (e.key === ' ') { e.preventDefault(); setSpeed(speedI === 3 ? lastSpeed : 3); }
+  if (['1', '2', '3'].includes(e.key)) setSpeed(Number(e.key) - 1);
+  if (e.key.toLowerCase() === 'b') pickTool(tool === 'bulldoze' ? 'look' : 'bulldoze');
   if (e.key === '[') { brush.size = Math.max(1, brush.size - 0.5); $('brush-size').value = brush.size; $('brush-size-v').textContent = brush.size.toFixed(1); }
   if (e.key === ']') { brush.size = Math.min(10, brush.size + 0.5); $('brush-size').value = brush.size; $('brush-size-v').textContent = brush.size.toFixed(1); }
 });
@@ -488,10 +550,12 @@ const tellGrown = () => { if (!grown) return; const g = grown; grown = null; set
 if (oldSave) setTimeout(() => toast('Tidetown got a big update, so your island starts fresh', 4200), 1500);
 
 const speeds = [1, 3, 8, 0]; let speedI = 0;
-$('btn-speed').onclick = () => { speedI = (speedI + 1) % speeds.length; $('btn-speed').textContent = speeds[speedI] ? speeds[speedI] + 'x' : '❚❚'; };
+let lastSpeed = 0;
+function setSpeed(i) { if (i !== 3) lastSpeed = i; speedI = i; document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.s) === i)); }
+document.querySelectorAll('#speed button').forEach(b => (b.onclick = () => setSpeed(Number(b.dataset.s))));
 
 // ---------- saving ----------
-function snapshot() { return { seed, name: islandName, savedAt: Date.now(), ...city.serialize(), shape: saved?.shape, heights: terraformed ? encodeDiff(world.H, world.H0) : undefined }; }
+function snapshot() { return { seed, name: islandName, savedAt: Date.now(), ...city.serialize(), theme: theme.id, shape: saved ? saved.shape : theme.shape, heights: terraformed ? encodeDiff(world.H, world.H0) : undefined }; }
 function save(silent) {
   try { localStorage.setItem(SLOT_KEY, JSON.stringify(snapshot())); if (!silent) toast('Saved'); }
   catch { toast('Could not save in this browser'); }
@@ -518,7 +582,7 @@ for (const s of document.querySelectorAll('.sheet, #start')) {
   s.firstElementChild.prepend(x); s.addEventListener('pointerdown', e => { if (e.target === s) s.classList.add('hidden'); });
 }
 for (const id of ['opts', 'brush']) { const x = document.createElement('button'); x.className = 'x-close small'; x.type = 'button'; x.setAttribute('aria-label', 'Close and put the tool away'); x.textContent = '✕'; x.onclick = () => pickTool('look'); $(id).prepend(x); }
-addEventListener('keydown', e => { if (e.key !== 'Escape') return; const s = sheets().pop() || (document.body.classList.contains('photo') ? 'photo' : null); if (!s) return; e.stopImmediatePropagation(); s === 'photo' ? photo(false) : s.classList.add('hidden'); }, true);
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (met && !sheets().length) { meet(null); e.stopImmediatePropagation(); return; } const s = sheets().pop() || (document.body.classList.contains('photo') ? 'photo' : null); if (!s) return; e.stopImmediatePropagation(); s === 'photo' ? photo(false) : s.classList.add('hidden'); }, true);
 
 $('btn-menu').onclick = () => { slots(); cloud.render(); openSheet('menu'); };
 $('btn-new').onclick = () => { closeSheet('menu'); openSelect(); };
@@ -530,15 +594,15 @@ $('btn-photo').onclick = () => { closeSheet('menu'); hasPass ? photo(true) : ope
 // Reload into the active world, keeping any preview flag. next: 'play' starts it straight away, 'select' opens the island list.
 function go(next) { started = false; if (next) sessionStorage.setItem('tidetown.next', next); const u = params.get('unlock'); location.href = location.pathname + (u ? '?unlock=' + u : ''); }
 function worldKeys() { const o = []; for (let k = 0; k < localStorage.length; k++) { const n = localStorage.key(k); if (n === 'tidetown.slot1' || n.startsWith('tidetown.world.')) { try { const d = JSON.parse(localStorage.getItem(n)); if (d) o.push([n, d]); } catch {} } } return o.sort((a, b) => (b[1].savedAt || 0) - (a[1].savedAt || 0)); }
-function createWorldSave({ name, seed: sd, shape }) {
+function createWorldSave({ name, seed: sd, shape, theme: th = 'sakura' }) {
   if (started) save(true); let key = SLOT_KEY; if (hasPass && worldKeys().length) key = 'tidetown.world.' + Date.now().toString(36);
-  if (!store.set(key, JSON.stringify({ v: 4, n: N, seed: sd ?? Math.floor(Math.random() * 1e9), name, shape, savedAt: Date.now() }))) return toast('This browser has no room left for another world. Delete one first.', 3600);
+  if (!store.set(key, JSON.stringify({ v: 4, n: N, seed: sd ?? Math.floor(Math.random() * 1e9), name, theme: th, shape: shape || THEMES[th].shape || undefined, savedAt: Date.now() }))) return toast('This browser has no room left for another world. Delete one first.', 3600);
   store.set('tidetown.active', key.slice(9)); go('play');
 }
 function worldList() {
   if (started) save(true); const el = $('world-list'); el.innerHTML = ''; const all = worldKeys();
   for (const [key, d] of all) {
-    const now = key === SLOT_KEY, row = document.createElement('div'); row.className = 'slot'; row.innerHTML = `<div class="meta"><span></span><small>${now ? 'Playing now · ' : ''}Day ${d.day ?? 1} · ${d.people ?? 0} people${d.shape ? ' · your own island' : ''}</small></div>`; row.querySelector('span').textContent = d.name || 'Island';
+    const now = key === SLOT_KEY, row = document.createElement('div'); row.className = 'slot'; row.innerHTML = `<div class="meta"><span></span><small>${now ? 'Playing now · ' : ''}Day ${d.day ?? 1} · ${d.people ?? 0} people · ${d.shape && !d.shape.from && JSON.stringify(d.shape) !== JSON.stringify(THEMES[d.theme]?.shape) ? 'your own design' : (THEMES[d.theme] || THEMES.sakura).name}</small></div>`; row.querySelector('span').textContent = d.name || 'Island';
     const p = document.createElement('button'); p.className = 'btn small'; p.textContent = 'Play'; p.onclick = () => { if (now) { closeSheet('worlds'); if (!started) begin(); return; } store.set('tidetown.active', key.slice(9)); go('play'); };
     const x = document.createElement('button'); x.className = 'btn small ghost'; x.textContent = 'Delete'; x.onclick = () => { if (!confirm(`Delete ${d.name || 'this island'} for good? This cannot be undone.`)) return; store.del(key); if (now) { store.del('tidetown.active'); go(); } else worldList(); };
     row.append(p, x); el.appendChild(row);
@@ -550,20 +614,20 @@ $('world-new').onclick = () => { if (!hasPass && worldKeys().length) return open
 $('world-create').onclick = () => { closeSheet('worlds'); openCreate(); };
 
 // ---------- create your own island ----------
-const own = { ...SHAPE, seed: 1 };
+const own = { ...SHAPE, hills: 2, seed: 1 };
 function drawMap() {
   const c = $('map'), S = c.width, x = c.getContext('2d'), im = x.createImageData(S, S), f = makeShape(own.seed, own), span = HALF * 2.3, at = (a, b) => f((a / S - 0.5) * span, (b / S - 0.5) * span); let prev = new Float32Array(S);
   for (let b = 0; b < S; b++) { let left = 0; const row = new Float32Array(S); for (let a = 0; a < S; a++) { const y = (row[a] = at(a, b)), lit = Math.max(-0.35, Math.min(0.35, ((y - left) + (y - prev[a])) * 0.35)); left = y; const m = (p, q, t) => p.map((v, k) => v + (q[k] - v) * Math.max(0, Math.min(1, t))); const col = y < -0.05 ? m([110, 190, 190], [22, 74, 92], -y / 5) : y < 0.45 ? [232, 212, 164] : y < 1.4 ? [104, 156, 74] : m([92, 138, 66], [150, 142, 130], (y - 2) / 6); const k = (b * S + a) * 4, g = y < 0 ? 1 : 1 + lit; im.data[k] = col[0] * g; im.data[k + 1] = col[1] * g; im.data[k + 2] = col[2] * g; im.data[k + 3] = 255; } prev = row; }
   x.putImageData(im, 0, 0);
 }
 let mapT = 0; const mapSoon = () => { cancelAnimationFrame(mapT); mapT = requestAnimationFrame(drawMap); };
-for (const k of ['size', 'hills', 'height', 'coast', 'lagoon']) $('own-' + k).oninput = e => { own[k] = k === 'lagoon' ? e.target.checked : Number(e.target.value); mapSoon(); };
+for (const k of ['size', 'hills', 'height', 'coast', 'lagoon', 'volcano']) $('own-' + k).oninput = e => { own[k] = e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value); mapSoon(); };
 function openCreate() { if (!hasPass) return openPass('Creating your own islands comes with the Island Pass.'); own.seed = Math.floor(Math.random() * 1e9); openSheet('create'); mapSoon(); }
 $('own-shuffle').onclick = () => { own.seed = Math.floor(Math.random() * 1e9); mapSoon(); };
-$('own-go').onclick = () => { const { seed: sd, ...shape } = own; createWorldSave({ name: ($('own-name').value || 'My island').trim().slice(0, 32), seed: sd, shape }); };
+$('own-go').onclick = () => { const { seed: sd, ...shape } = own; createWorldSave({ theme: $('own-theme').value, name: ($('own-name').value || 'My island').trim().slice(0, 32), seed: sd, shape }); };
 
 // ---------- photo mode ----------
-function photo(on) { document.body.classList.toggle('photo', on); if (on) { select(null); pickTool('look'); } }
+function photo(on) { document.body.classList.toggle('photo', on); if (on) { select(null); meet(null); pickTool('look'); } }
 $('photo-done').onclick = () => photo(false);
 $('photo-save').onclick = () => { frame(0); const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = `${islandName.replace(/[^\p{L}\p{N} _-]/gu, '') || 'Tidetown'}.png`; a.click(); toast('Photo saved'); };
 
@@ -615,6 +679,8 @@ bindSetting('set-tilt', 'tiltShift', 'checked', applyQuality);
 bindSetting('set-grain', 'grain', 'checked');
 bindSetting('set-season', 'season', 'value', () => (env.st.override.season = settings.season));
 bindSetting('set-weather', 'weather', 'value', () => { env.st.override.weather = settings.weather; env.st.nextRoll = 0; });
+bindSetting('set-music', 'music', 'checked', () => { audio.unlock(); audio.setMusic(settings.music, settings.musicVol); });
+bindSetting('set-musicvol', 'musicVol', 'value', () => audio.setMusic(settings.music, settings.musicVol));
 bindSetting('set-sound', 'sound', 'checked', () => { audio.unlock(); audio.set(settings.sound, settings.volume); });
 bindSetting('set-volume', 'volume', 'value', () => audio.set(settings.sound, settings.volume));
 $('btn-settings').onclick = () => { closeSheet('menu'); openSheet('settings'); };
@@ -675,9 +741,18 @@ $('isl-close').onclick = () => $('islsheet').classList.add('hidden');
 $('btn-home').onclick = () => flyTo(new THREE.Vector3(0, 0.6, 0), 52);
 
 // ---------- title screen ----------
+// Sreeraj's island pictures drift slowly behind the title, starting with a different island every time.
+const BG = ['lantern', 'frost', 'bamboo', 'ember', 'sakura']; let bgI = Math.floor(Math.random() * BG.length), titleCovers = false, bgT = 0;
+function nextBg() {
+  const im = new Image(), id = BG[bgI++ % BG.length]; im.onload = () => { if (started) return; im.className = 'bg'; im.alt = ''; $('t-bg').appendChild(im); requestAnimationFrame(() => requestAnimationFrame(() => im.classList.add('in'))); $('t-where').textContent = THEMES[id].name; audio.at(id); setTimeout(() => { if (!started) titleCovers = true; [...$('t-bg').children].slice(0, -1).forEach(o => o.remove()); }, 2300); }; im.src = `bg/${id}.webp`;
+}
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { audio.unlock(); audio.set(settings.sound, settings.volume); audio.setMusic(settings.music, settings.musicVol); }, { once: true });
+// the music belongs to the island you are looking at
+function musicPlace() { if (!started) return; let id = theme.id, best = 46; for (const o of Object.values(near.list)) { const d = Math.hypot(controls.target.x - o.pos.x, controls.target.z - o.pos.z); if (d < best) { best = d; id = o.id; } } audio.at(id); }
+
 function titleScreen() {
   $('t-continue').style.display = saved ? '' : 'none'; $('t-continue').querySelector('small').textContent = saved ? `${islandName} · Day ${city.s.day} · ${Math.floor(city.s.people)} people` : '';
-  $('t-menu').classList.toggle('has-save', !!saved); $('t-play').setAttribute('aria-label', saved ? 'New island' : 'Start game'); $('title').classList.remove('hidden');
+  $('t-menu').classList.toggle('has-save', !!saved); $('t-play').setAttribute('aria-label', saved ? 'New island' : 'Start game'); $('title').classList.remove('hidden'); nextBg(); bgT = setInterval(nextBg, 11000);
 }
 $('t-continue').onclick = () => { $('island-name').value = islandName; begin(); };
 $('t-play').onclick = () => openSelect();
@@ -687,30 +762,40 @@ $('t-settings').onclick = () => openSheet('settings');
 $('title').addEventListener('keydown', e => { const b = [...$('t-menu').children].filter(x => x.style.display !== 'none'), k = b.indexOf(document.activeElement), d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d) return; e.preventDefault(); b[(k + d + b.length) % b.length].focus(); });
 addEventListener('keydown', e => { if (!started && !sheets().length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) && !$('title').contains(document.activeElement)) { e.preventDefault(); [...$('t-menu').children].find(x => x.style.display !== 'none').focus(); } });
 
+// ---------- what's new ----------
+const newsSeen = () => Number(store.get('tidetown.news') || 0);
+function showNews() {
+  const n = NEWS[0]; $('news-img').src = n.img; $('news-date').textContent = `What's new · ${n.date}`; $('news-title').textContent = n.title; $('news-list').innerHTML = n.points.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('');
+  store.set('tidetown.news', String(n.id)); $('t-news').classList.remove('dot'); openSheet('news');
+}
+$('t-news').onclick = showNews; $('news-ok').onclick = () => closeSheet('news');
+$('t-news').classList.toggle('dot', newsSeen() < NEWS[0].id);
+
 // ---------- choose an island ----------
 function openSelect() {
   const row = $('islands'); row.innerHTML = '';
   // Choosing an island is part of the Island Pass. The free game goes straight to naming its one island.
   $('start').classList.toggle('free', !hasPass); $('start-title').textContent = hasPass ? 'Choose your island' : 'Name your island';
   $('start-pass').onclick = () => openPass('Choosing your island comes with the Island Pass.');
+  let chosen = 'sakura';
   for (const isl of hasPass ? ISLANDS : []) {
-    const c = document.createElement('div'); c.className = 'island' + (isl.open ? ' open selected' : ' locked');
-    c.innerHTML = `<div class="art" style="background:${isl.art}">${isl.img ? `<img src="${isl.img}" alt="${isl.name}" />` : ''}${isl.open ? '' : `<span class="lockbadge">${hasPass ? '🌉 Bridge open' : '🔒 Island Pass'}</span>`}</div><div class="iname">${isl.name}</div><div class="idesc">${isl.desc}</div>`;
-    c.onclick = () => { if (!isl.open) hasPass ? toast(`Reach ${isl.name} by its bridge from your own island`, 3000) : openPass(`${isl.name} comes with the Island Pass.`); };
+    const c = document.createElement('button'); c.type = 'button'; c.className = 'island open' + (isl.id === chosen ? ' selected' : '');
+    c.innerHTML = `<div class="art" style="background:${isl.art}"><img src="${isl.img}" alt="" /></div><div class="iname">${isl.name}</div><div class="idesc">${isl.desc}</div><dl>${Object.entries(THEMES[isl.id].facts).map(([k, v]) => `<dt>${{ Good: 'Good for', Level: 'Difficulty' }[k] || k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+    c.onclick = () => { chosen = isl.id; row.querySelectorAll('.island').forEach(x => x.classList.toggle('selected', x === c)); $('island-name').placeholder = isl.name; audio.at(isl.id); audio.click(600); };
     row.appendChild(c);
   }
   const fresh = !saved && !started, replace = !fresh && !hasPass && worldKeys().length;
-  $('island-name').value = fresh ? islandName : ''; $('island-name').placeholder = 'Sakura Isle'; $('start-note').textContent = replace ? `The free game keeps one island, so this replaces ${islandName}.` : ''; $('btn-start').textContent = 'Start';
-  $('btn-start').onclick = () => { if (fresh) return begin(); if (replace && !confirm(`Start a new island? ${islandName} will be replaced and cannot be brought back.`)) return; createWorldSave({ name: ($('island-name').value || 'Sakura Isle').trim().slice(0, 32) }); };
+  $('island-name').value = ''; $('island-name').placeholder = 'Sakura Isle'; $('start-note').textContent = replace ? `The free game keeps one island, so this replaces ${islandName}.` : ''; $('btn-start').textContent = 'Start';
+  $('btn-start').onclick = () => { if (fresh && chosen === theme.id) return begin(); if (replace && !confirm(`Start a new island? ${islandName} will be replaced and cannot be brought back.`)) return; createWorldSave({ theme: chosen, name: ($('island-name').value || THEMES[chosen].name).trim().slice(0, 32) }); };
   openSheet('start'); $('island-name').focus();
 }
 function begin() {
-  islandName = ($('island-name').value || 'Sakura Isle').trim().slice(0, 32);
+  islandName = ($('island-name').value || theme.name).trim().slice(0, 32);
   $('brand').textContent = islandName;
-  closeSheet('start'); $('title').classList.add('hidden'); camera.clearViewOffset(); tellGrown();
+  closeSheet('start'); $('title').classList.add('hidden'); clearInterval(bgT); titleCovers = false; $('t-bg').innerHTML = ''; camera.clearViewOffset(); tellGrown();
   document.body.classList.add('playing');
   started = true; intro = 0;
-  audio.unlock(); audio.set(settings.sound, settings.volume);
+  audio.unlock(); audio.set(settings.sound, settings.volume); audio.setMusic(settings.music, settings.musicVol); audio.at(theme.id);
   save(true);
   if (!saved) setTimeout(() => toast('Pick a category below, then a tool. Drag to draw paths, or to size a home.', 4200), 2600);
 }
@@ -726,7 +811,7 @@ addEventListener('resize', () => {
 const clock3 = new THREE.Clock();
 let elapsed = 0, hudT = 0, intro = -1;
 const sunTint = new THREE.Color(), sunScreen = new THREE.Vector3(), introFrom = new THREE.Vector3(70, 60, 95), introTo = new THREE.Vector3(18, 22, 28);
-window.__tidetown = { near, unlockIsland, flyTo, frame: d => frame(d), city, world, hl, env, flow, select, ghostAt, tilePos, camera, controls, settings, applyQuality, setTool: k => pickTool(k), setHour: h => { city.s.hour = h; }, begin, render: () => frame(0), terraform: (op, x, z, r, t) => { world.terraform(op, x, z, r, 1, t, world.heightAt(x, z), city.locked); city.settle(); }, plan, plotFor, pickPoint, placeAt: (type, i, j, o) => city.place(type, i, j, o), snapshot: () => snapshot(), renderer, composer };
+window.__tidetown = { openPanel, setSpeed, audio, wild, fx, theme, makeVillager, scene, meet, pickVillager, follow, near, unlockIsland, flyTo, frame: d => frame(d), city, world, hl, env, flow, select, ghostAt, tilePos, camera, controls, settings, applyQuality, setTool: k => pickTool(k), setHour: h => { city.s.hour = h; }, begin, render: () => frame(0), terraform: (op, x, z, r, t) => { world.terraform(op, x, z, r, 1, t, world.heightAt(x, z), city.locked); city.settle(); }, plan, plotFor, pickPoint, placeAt: (type, i, j, o) => city.place(type, i, j, o), snapshot: () => snapshot(), renderer, composer };
 function frame(dtIn) {
   const raw = dtIn ?? clock3.getDelta(), dt = Math.min(raw, 0.05); frameN++;
   if (dtIn === undefined) keepSmooth(raw);
@@ -745,7 +830,8 @@ function frame(dtIn) {
   $('btn-home').classList.toggle('show', started && Math.hypot(controls.target.x, controls.target.z) > HALF * 0.9);
   updatePonds(dt);
   const night = world.state.night;
-  setNight(night);
+  setNight(night); lampsOn(night > 0.25); natureStep(dt);
+  fx.update(dt, { night, day: world.state.day, hour: city.s.hour, rain: env.st.rain, target: controls.target, cold: theme.id === 'frost' });
   updateLook(camera, world.state.sunDir, sunTint.copy(world.sun.color).multiplyScalar(world.sun.intensity / 4.1), world.state.day, dt);
   updateLights(dt, night);
   hl.update(dt);
@@ -772,9 +858,11 @@ const a = 0.7 + elapsed * 0.035; camera.position.set(Math.cos(a) * 40, innerWidt
     camera.position.lerpVectors(camera.position.clone(), introTo, e * 0.12 + 0.02); controls.target.lerp(new THREE.Vector3(0, 0.6, 0), 0.08);
     controls.update();
   } else {
-    flyStep(dt); cameraKeys(dt); if (!fly) clampPan(); controls.update();
+    flyStep(dt); cameraKeys(dt); folkStep(dt); if (!fly) clampPan(); controls.update();
   }
-  if ((hudT += dt) > 0.25) { hudT = 0; hud(); }
+  if ((hudT += dt) > 0.25) { hudT = 0; hud(); musicPlace(); }
+  thumbStep();
+  if (!started && titleCovers) return; // the title pictures cover the island, so there is nothing to draw
   composer.render();
 }
 if (!params.get('test')) renderer.setAnimationLoop(() => frame());
@@ -782,5 +870,6 @@ if (!params.get('test')) renderer.setAnimationLoop(() => frame());
 ['brick', 'siding', 'stucco', 'shingle', 'terracotta', 'ashlar', 'concrete', 'asphalt', 'wood', 'moss'].forEach((n, k) => setTimeout(() => tex(n), 1500 + k * 260));
 hud();
 titleScreen();
+if (saved && newsSeen() < NEWS[0].id && !params.get('test') && sessionStorage.getItem('tidetown.next') !== 'play') setTimeout(() => { if (!started && !sheets().length) showNews(); }, 1400);
 { const next = sessionStorage.getItem('tidetown.next'); sessionStorage.removeItem('tidetown.next'); if (next === 'play' && saved) { $('island-name').value = islandName; begin(); } }
 requestAnimationFrame(() => setTimeout(() => $('loader').classList.add('done'), 300));

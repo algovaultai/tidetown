@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { theme } from './themes.js';
 import { detailTerrain, createGrass } from './grass.js';
 
 export const N = 80;          // tiles per side (56 before December 2026, see grow.js)
@@ -42,7 +43,7 @@ export function worldToTile(x, z) { return [Math.floor((x + HALF) / TILE), Math.
 // The starting island: a ragged coast, a flat plateau to build on, and two hills.
 // from: an island that began on a smaller map keeps its hills and lagoon where they were. extra: hills added on its new land.
 // o: size 0.7..1.15, hills 0..5, height 0.4..1.3, coast 0.2..1.7 (how ragged), lagoon true/false
-export const SHAPE = { size: 1, hills: 3, height: 1, coast: 1, lagoon: false };
+export const SHAPE = { size: 1, hills: 3, height: 1, coast: 1, lagoon: false, volcano: false };
 export function makeShape(seed, opts, half = HALF) {
   const o = { ...SHAPE, ...opts }, noise = makeNoise(seed), r = rng(seed + 7), R = half * 0.8 * o.size, Q = o.from ? o.from * TILE * 0.4 * o.size : R;
   const hills = [];
@@ -51,14 +52,18 @@ export function makeShape(seed, opts, half = HALF) {
   const la = r() * Math.PI * 2, lx = Math.cos(la) * Q * 0.34, lz = Math.sin(la) * Q * 0.34, lr = Q * 0.3;
   const shape = (x, z) => { const d = Math.hypot(x, z) / R, a = Math.atan2(z, x); return 1 - d + (noise(Math.cos(a) * 1.3 + 3, Math.sin(a) * 1.3 + 3, 3) * 0.55 + noise(x * 0.05, z * 0.05, 3) * 0.12) * o.coast; };
   const hill = (x, z) => { let h = 0; for (const [hx, hz, w, top] of hills) { const g = Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (2 * w * w)); h = Math.max(h, g * (top + noise(x * 0.15, z * 0.15, 3) * 3)); } return h; };
+  // a volcano: a steep cone with a crater, standing off the middle of the island
+  const va = r() * Math.PI * 2, vx = Math.cos(va) * Q * 0.56, vz = Math.sin(va) * Q * 0.56, vr = Math.min(20, Q * 0.34), cr = vr * 0.17;
+  const cone = (x, z) => { const d = Math.hypot(x - vx, z - vz) * (1 + noise(x * 0.12, z * 0.12, 3) * 0.16); if (d > vr) return 0; const h = 12.6 * Math.pow(1 - d / vr, 1.25); return d < cr * 1.35 ? Math.min(h, 7.2 + Math.pow(d / (cr * 1.35), 2.4) * 2.6) : h; };
   const land = (x, z) => {
     const s = shape(x, z);
-    if (s > 0.12) { const h = hill(x, z); return LAND_Y + (h > 0.35 ? h : 0); }
+    if (s > 0.12) { const h = o.volcano ? Math.max(hill(x, z), cone(x, z)) : hill(x, z); return LAND_Y + (h > 0.35 ? h : 0); }
     if (s > -0.06) { const t = (s + 0.06) / 0.18; return -1.4 + t * t * (3 - 2 * t) * (LAND_Y + 1.4); }
     return Math.max(-14, -1.4 + s * 14);
   };
-  if (!o.lagoon) return land;
-  return (x, z) => { const y = land(x, z), d = (Math.hypot(x - lx, z - lz) + noise(x * 0.12, z * 0.12, 3) * 6) / lr; return d >= 1 ? y : THREE.MathUtils.lerp(Math.min(y, -2), y, THREE.MathUtils.smoothstep(d, 0.55, 1)); };
+  const out = f => { if (o.volcano) f.volcano = { x: vx, z: vz, y: LAND_Y + 7.75, r: cr }; return f; };
+  if (!o.lagoon) return out(land);
+  return out((x, z) => { const y = land(x, z), d = (Math.hypot(x - lx, z - lz) + noise(x * 0.12, z * 0.12, 3) * 6) / lr; return d >= 1 ? y : THREE.MathUtils.lerp(Math.min(y, -2), y, THREE.MathUtils.smoothstep(d, 0.55, 1)); });
 }
 
 // A tiling normal map for water, drawn in code so the game needs no image files.
@@ -159,6 +164,7 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('grassy', new THREE.BufferAttribute(gr, 1));
   const sand = new THREE.Color('#e6d3a3'), wet = new THREE.Color('#b19d70'), lush = new THREE.Color('#3f6f2a'), fresh = new THREE.Color('#5e8c3a'), dry = new THREE.Color('#8c8c4e'), dark = new THREE.Color('#33592a'), rock = new THREE.Color('#7d776c'), rockDark = new THREE.Color('#57524a'), sea = new THREE.Color('#1d5f6b'), soil = new THREE.Color('#6b5038');
+  for (const [k, v] of Object.entries({ sand, wet, lush, fresh, dry, dark, rock, rockDark, soil })) if (theme.land[k]) v.set(theme.land[k]);
   const c = new THREE.Color(), g2 = new THREE.Color();
   function shadeVertex(k) {
     const i = k % G, j = Math.floor(k / G), x = pos.getX(k), z = pos.getZ(k), y = H[k];
@@ -175,6 +181,7 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
       const rk = THREE.MathUtils.clamp((slope - 0.75) * 1.3 + (y - 5.5) * 0.25 + noise(x * 0.3, z * 0.3, 3) * 0.5, 0, 1);
       const soilK = THREE.MathUtils.clamp((slope - 0.3) * 2.2, 0, 1) * (1 - rk);
       c.copy(g2).lerp(soil, soilK * 0.5).lerp(rock, rk).lerp(rockDark, rk * THREE.MathUtils.clamp(n2 + 0.3, 0, 1) * 0.6);
+      if (rk > 0.05) pos.setY(k, y + rk * (noise(x * 0.7, z * 0.7, 4) * 0.9 + Math.abs(noise(x * 1.9 + 5, z * 1.9, 2)) * 0.35)); // rock breaks up into ledges and lumps
       gw = (1 - rk) * (1 - soilK * 0.4);
       if (y < 0.55) { const t = (y - 0.3) / 0.25; c.copy(sand).lerp(c, t); gw *= t; }
     } else if (y > 0.05) c.copy(sand);
@@ -204,6 +211,17 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
     textureWidth: 1024, textureHeight: 1024, waterNormals: waterNormals(),
     sunDirection: new THREE.Vector3(), sunColor: 0xffffff, waterColor: 0x0e5a62, distortionScale: 1.6, fog: true, alpha: 0.82,
   });
+  // shallow water turns clear and turquoise, and foam rolls onto the shore (the shader reads the real depth of the ground)
+  Object.assign(water.material.uniforms, { uH: { value: heightTex }, uDay: { value: 1 }, uSea: { value: new THREE.Color(theme.sea || '#1a8a8a') }, uSeaK: { value: theme.seaK || 0.5 } });
+  water.material.fragmentShader = water.material.fragmentShader.replace('varying vec4 worldPosition;', 'varying vec4 worldPosition; uniform sampler2D uH; uniform float uDay; uniform vec3 uSea; uniform float uSeaK;').replace('gl_FragColor = vec4( outgoingLight, alpha );', `
+    vec2 huv = (worldPosition.xz + ${(SIZE / 2).toFixed(1)}) / ${SIZE.toFixed(1)}; float inMap = step(0.0, huv.x) * step(huv.x, 1.0) * step(0.0, huv.y) * step(huv.y, 1.0);
+    float depth = mix(9.0, -texture2D(uH, clamp(huv, 0.0, 1.0)).r, inMap);
+    vec2 wn = noise.xz * 1.6; float shallow = exp(-max(depth, 0.0) * 0.42);
+    outgoingLight = mix(outgoingLight, uSea * (0.1 + 0.9 * uDay), min(0.9, shallow * uSeaK + uSeaK * 0.42));
+    float line = depth + wn.x * 0.22 + wn.y * 0.16, roll = fract(line * 1.5 + time * 0.16), crest = smoothstep(0.62, 0.95, roll) * (1.0 - smoothstep(0.95, 1.0, roll));
+    float foam = clamp((1.0 - smoothstep(0.0, 0.16, line)) * 0.85 + crest * (1.0 - smoothstep(0.1, 1.25, depth)) * (0.45 + noise.y * 0.5), 0.0, 1.0) * inMap;
+    outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 0.98) * (0.1 + 0.9 * uDay), foam * 0.85);
+    gl_FragColor = vec4( outgoingLight, max(mix(alpha, alpha * 0.55, shallow), foam * 0.9) );`);
   water.rotation.x = -Math.PI / 2;
   water.material.uniforms.size.value = 0.9;
   water.material.transparent = true;
@@ -236,7 +254,7 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
   envSky.scale.setScalar(1000); envScene.add(envSky);
   let envRT = null, lastEnv = '';
 
-  const sunDir = new THREE.Vector3(), fogDay = new THREE.Color(0xd6dde6), fogDusk = new THREE.Color(0xf0b9a6), fogNight = new THREE.Color(0x0c1a2b), fogStorm = new THREE.Color(0x8d98a3);
+  const fogOwn = new THREE.Color(), sunDir = new THREE.Vector3(), fogDay = new THREE.Color(0xd6dde6), fogDusk = new THREE.Color(0xf0b9a6), fogNight = new THREE.Color(0x0c1a2b), fogStorm = new THREE.Color(0x8d98a3);
   const state = { night: 0, day: 1, sunDir, cloud: 0 };
 
   // Shadows cover the part of the island you are looking at, so they stay as sharp as on a smaller map.
@@ -269,7 +287,8 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
     hemi.color.setHSL(0.58, 0.5 * (1 - cloud * 0.6), 0.55 + day * 0.25);
     renderer.toneMappingExposure = 0.55 + day * 0.1 - cloud * 0.04;
     scene.fog.color.copy(fogNight).lerp(fogDay, day).lerp(fogDusk, dusk * 0.6).lerp(fogStorm.clone().multiplyScalar(0.3 + day * 0.7), cloud * 0.75);
-    scene.fog.density = 0.0028 + cloud * 0.0036;
+    if (theme.fog) scene.fog.color.lerp(fogOwn.set(theme.fog).multiplyScalar(0.12 + day * 0.88), 0.2 + dusk * 0.3);
+    scene.fog.density = (0.0028 + cloud * 0.0036) * theme.fogK; water.material.uniforms.uDay.value = day * (1 - cloud * 0.35);
     water.material.uniforms.sunDirection.value.copy(lightDir);
     water.material.uniforms.sunColor.value.copy(sun.color).multiplyScalar((day * 0.9 + 0.1) * (1 - cloud * 0.7));
     water.material.uniforms.waterColor.value.setHex(0x0e5a62).lerp(new THREE.Color(0x3d5258), cloud * 0.6).lerp(new THREE.Color(0x03111c), state.night);
@@ -342,7 +361,7 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
   }
 
   return {
-    kinds, tileY, H, H0, heightAt, terrain, grass, water, sky, sun, state, night,
+    volcano: shapeH.volcano, kinds, tileY, H, H0, heightAt, terrain, grass, water, sky, sun, state, night,
     setTime, focusShadows, terraform, flatten, commitTerrain, heightTex,
     update(dt, camera) {
       water.material.uniforms.time.value += dt * (0.6 + state.cloud * 0.8);

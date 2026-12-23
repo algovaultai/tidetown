@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { look } from './look.js';
 import { rng } from './textures.js';
+import { theme } from './themes.js';
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 export const DAYS_PER_SEASON = 3;
@@ -64,6 +65,7 @@ export function createEnv(scene) {
   const cg = new THREE.Color(), cl = new THREE.Color(), tmp = new THREE.Color();
   const roll = season => {
     const x = Math.random();
+    if (theme.weather) { let a = 0; for (const [k, v] of Object.entries(theme.weather)) if (x < (a += v)) return k; return 'clear'; }
     if (season === 3) return x < 0.35 ? 'clear' : x < 0.55 ? 'cloudy' : 'snow';
     if (season === 1) return x < 0.65 ? 'clear' : x < 0.78 ? 'cloudy' : 'rain';
     return x < 0.55 ? 'clear' : x < 0.77 ? 'cloudy' : 'rain';
@@ -75,6 +77,7 @@ export function createEnv(scene) {
       // season (with a soft blend in the last part of each season)
       let sf;
       if (st.override.season !== 'auto') sf = SEASONS.indexOf(st.override.season);
+      else if (theme.season !== null) sf = theme.season;
       else sf = (((day - 1) + hour / 24) / DAYS_PER_SEASON) % 4;
       const s0 = Math.floor(sf) % 4, s1 = (s0 + 1) % 4, blend = THREE.MathUtils.smoothstep(sf - Math.floor(sf), 0.8, 1);
       st.season = s0; st.seasonF = sf;
@@ -83,7 +86,7 @@ export function createEnv(scene) {
       look.uLeafColor.value.copy(cl.set(A.leaf).lerp(tmp.set(B.leaf), blend));
       look.uLeafMix.value = THREE.MathUtils.lerp(A.leafMix, B.leafMix, blend);
       look.uFoliage.value = THREE.MathUtils.lerp(A.foliage, B.foliage, blend);
-      if (petals) petals.setSeason(tmp.set(A.petal).lerp(cl.set(B.petal), blend).getStyle(), THREE.MathUtils.lerp(A.petals, B.petals, blend) * (1 - st.rain * 0.5));
+      if (petals) petals.setSeason(tmp.set(A.petal).lerp(cl.set(B.petal), blend).getStyle(), THREE.MathUtils.lerp(A.petals, B.petals, blend) * (1 - st.rain * 0.5) * theme.petals);
       if (maple) maple.color.set(A.maple).lerp(tmp.set(B.maple), blend);
 
       // weather
@@ -99,7 +102,7 @@ export function createEnv(scene) {
       // surfaces get wet in rain and dry in the sun; snow builds up while it snows and melts outside winter
       st.wet = THREE.MathUtils.clamp(st.wet + (st.rain > 0.3 ? dtGame * 0.9 : -dtGame * 0.18), 0, 1);
       const melt = s0 === 3 ? 0.04 : 0.5;
-      st.snowCover = THREE.MathUtils.clamp(st.snowCover + (st.snowFall > 0.3 ? dtGame * 0.55 : -dtGame * melt), 0, 1);
+      st.snowCover = THREE.MathUtils.clamp(st.snowCover + (st.snowFall > 0.3 ? dtGame * 0.55 : -dtGame * melt), st.override.season === 'auto' || st.override.season === 'Winter' ? theme.snow || 0 : 0, 1);
       look.uWet.value = st.wet; look.uSnow.value = st.snowCover;
 
       for (const [p, amt] of [[rain, st.rain], [snow, st.snowFall]]) {

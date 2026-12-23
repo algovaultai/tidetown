@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { N, TILE, tileToWorld, rng } from './world.js';
 import { openAll } from './pass.js';
-import { TYPES, REACH, STYLES, TIER_NAME, tierOf, specOf, makeBuilding, makeRoad, makeCar, makeBoat, bake } from './buildings.js';
+import { FOLK, makeVillager, standStill } from './folk.js';
+import { theme } from './themes.js';
+import { TYPES, REACH, STYLES, TIER_NAME, tierOf, specOf, makeBuilding, makeRoad, makeBoat, bake } from './buildings.js';
 import { dispose } from './arch.js';
 import { createTraffic, spread } from './traffic.js';
 import { levelOf, reward } from './levels.js';
@@ -139,13 +141,13 @@ export function createCity(scene, world, saved, hooks = {}) {
   const traffic = createTraffic(walkGroup, world, { roadsBeside, railsBeside, isRoadK, isStreetK, isRailK, trainArrived: () => { const v = 90 + Math.min(160, s.people); s.money += v; gain(4); hooks.onTrip?.('train', v); } });
   let roadList = [], roadT = 0, walkT = 0; const A = new THREE.Vector3(), B = new THREE.Vector3(), side = new THREE.Vector3(), rand = a => a[Math.floor(Math.random() * a.length)];
   const nextTo = ([i, j], not) => { const a = DIRS.map(([x, z]) => [i + x, j + z]).filter(([x, z]) => isRoad(x, z)), b = not ? a.filter(([x, z]) => x !== not[0] || z !== not[1]) : a; return rand(b.length ? b : a); };
-  function updateWalkers(dt) {
+  function updateWalkers(dt, realDt) {
     walkT += dt; if ((roadT -= dt) < 0) { roadT = 1; roadList = []; for (const t of blds) if (isRoadK(t.k)) roadList.push([t.i, t.j]); }
-    const want = roadList.length < 3 ? 0 : Math.min(40, Math.floor(roadList.length / 2), Math.floor(s.people / 3) + 2);
-    if (walkers.length < want && Math.random() < dt * 1.5) { const f = rand(roadList), to = isRoad(...f) && nextTo(f); if (to) { const mesh = bake(makeCar(r)); walkGroup.add(mesh); walkers.push({ mesh, from: f, to, t: Math.random(), speed: 0.32 + Math.random() * 0.22, side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6 }); } }
-    const kill = k => { walkGroup.remove(walkers[k].mesh); dispose(walkers[k].mesh); walkers.splice(k, 1); }; while (walkers.length > want) kill(walkers.length - 1);
+    const want = roadList.length < 3 ? 0 : Math.min(FOLK.length, Math.floor(roadList.length / 2), Math.floor(s.people / 3) + 2);
+    if (walkers.length < want && Math.random() < dt * 1.5) { const f = rand(roadList), to = isRoad(...f) && nextTo(f); if (to) { const id = rand(FOLK.map((_, n) => n).filter(n => !walkers.some(w => w.id === n))), mesh = makeVillager(id); walkGroup.add(mesh); walkers.push({ id, mesh, from: f, to, t: Math.random(), speed: 0.32 + Math.random() * 0.22, side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6 }); } }
+    const kill = k => { walkGroup.remove(walkers[k].mesh); walkers[k].gone = true; walkers.splice(k, 1); }; while (walkers.length > want) kill(walkers.length - 1);
     for (let k = walkers.length - 1; k >= 0; k--) {
-      const c = walkers[k]; if (!isRoad(...c.from) || !isRoad(...c.to)) { kill(k); continue; } c.t += (dt * c.speed) / TILE; if (c.t >= 1) { const n = nextTo(c.to, c.from); if (!n) { kill(k); continue; } c.from = c.to; c.to = n; c.t -= 1; }
+      const c = walkers[k]; if (c.hold !== undefined) { c.mesh.rotation.y += Math.atan2(Math.sin(c.hold - c.mesh.rotation.y), Math.cos(c.hold - c.mesh.rotation.y)) * Math.min(1, realDt * 7); continue; } if (!isRoad(...c.from) || !isRoad(...c.to)) { kill(k); continue; } c.t += (dt * c.speed) / TILE; if (c.t >= 1) { const n = nextTo(c.to, c.from); if (!n) { kill(k); continue; } c.from = c.to; c.to = n; c.t -= 1; }
       A.copy(tileToWorld(...c.from)); B.copy(tileToWorld(...c.to)); side.set(B.z - A.z, 0, A.x - B.x).normalize().multiplyScalar((isStreetK(idx(...c.to)) ? 0.84 : 0.5) * c.side); const m = c.mesh; m.position.lerpVectors(A, B, c.t).add(side); m.position.y = world.heightAt(m.position.x, m.position.z) + 0.06 + Math.abs(Math.sin(walkT * 21 * c.speed + c.ph)) * 0.012; m.rotation.y = Math.atan2(B.x - A.x, B.z - A.z);
     }
   }
@@ -189,7 +191,7 @@ export function createCity(scene, world, saved, hooks = {}) {
     if ((hourT += gameMinutes) >= 60) { hourT -= 60; const stock = shops.length ? shops.reduce((a, t) => a + (0.7 + 0.8 * (t.stock || 0)), 0) / shops.length : 1, full = cap ? s.people / cap : 0; let tax = 0; for (const t of homes) tax += t.spec.people * (0.65 + 0.35 * t.h) * full * t.spec.tax * (1 + 0.25 * (t.lv - 1)); let up = net.road * 0.3 + net.street * 0.6 + net.rail * 0.5; for (const t of blds) up += TYPES[t.type].up || 0; s.income = Math.round(employed * 5 * stock + tax * 1.2 * (1 + s.harmony / 100) - up); s.money += s.income; }
     // homes that are well served earn a star: more people, more tax, a nicer garden
     if ((upT += gh) > 0.5) { for (const t of homes) if ((t.lv || 1) < 3 && !wish(t).length) { t.joy = (t.joy || 0) + upT; if (t.joy > 6) { t.joy = 0; t.lv = (t.lv || 1) + 1; draw(t); dirty = true; gain(12); hooks.onUpgrade?.(t); break; } } else t.joy = 0; upT = 0; }
-    dispatch(mdt); traffic.update(mdt); updateWalkers(mdt); updateBoats(dt, time);
+    dispatch(mdt); traffic.update(mdt); updateWalkers(mdt, dt); updateBoats(dt, time);
   }
 
   function serialize() { const list = []; for (const t of blds) list.push([t.k, t.type, t.variant, Math.round((t.g ?? 0) * 100) / 100, t.w, t.d, t.rot, t.style || 0, t.floors || 0, t.lv || 1, Math.round((t.stock || 0) * 100) / 100, t.rail ? 1 : 0, Math.round(t.y * 1000) / 1000]); return { v: 4, n: N, money: Math.round(s.money), people: Math.round(s.people), best: s.best, food: Math.round(s.food), stone: Math.round(s.stone), xp: Math.round(s.xp), hour: s.hour, day: s.day, tiles: list }; }
@@ -205,12 +207,13 @@ export function createCity(scene, world, saved, hooks = {}) {
     for (let q = 0; q < 14 && !best; q++) for (let z = -q; z <= q && !best; z++) for (let x = -q; x <= q; x++) if (kindAt(c + x, c + z) === 'land' && ground(c + x - 4, c + z - 3, 9, 7).range < 0.12) { best = [c + x, c + z]; break; }
     if (!best) return; const [i, j] = best, P = (t, a, b, o) => place(t, i + a, j + b, { free: true, silent: true, ...o });
     for (let a = -3; a <= 3; a++) P('road', a, 0, { variant: a + 9 }); P('road', 0, 1, { variant: 3 }); P('road', 0, 2, { variant: 4 });
-    P('house', -2, -1, { variant: 100, style: 'japan' }); P('house', 1, -1, { variant: 101, style: 'us' }); P('house', 2, -1, { variant: 102, style: 'india' }); P('house', -2, 1, { variant: 103, style: 'japan' }); P('house', 2, 1, { variant: 104, style: 'europe' });
-    P('shop', 1, 1, { variant: 7 }); P('park', -1, 1, { variant: 3 }); P('torii', 0, 3, { variant: 1 }); P('farm', -3, -1, { variant: 5 }); P('farm', -3, 1, { variant: 6 }); [[-1, -1], [0, -1], [3, -1], [3, 1], [-1, 2]].forEach(([a, b], n) => P('tree', a, b, { variant: n })); s.people = 10; s.best = Math.max(s.best, 10);
+const S = k => theme.styles[k % theme.styles.length]; [[-2, -1], [1, -1], [2, -1], [-2, 1], [2, 1]].forEach(([a, b], n) => P('house', a, b, { variant: 100 + n, style: S(n) }));
+    P('shop', 1, 1, { variant: 7 }); P('park', -1, 1, { variant: 3 }); P('farm', -3, -1, { variant: 5 }); P('farm', -3, 1, { variant: 6 }); [[-1, -1], [0, -1], [3, -1], [3, 1], [-1, 2], [1, 2]].forEach(([a, b], n) => P('tree', a, b, { variant: n })); s.people = 10; s.best = Math.max(s.best, 10);
   }
 
   if (saved?.tiles) load(saved); else starter(); level = levelOf(s.xp); recount(); quiet = false;
   return {
+    walkers, holdWalker(w, yaw) { w.hold = yaw; standStill(w.mesh, yaw !== undefined); },
     s, tiles, blds, root, check, place, remove, update, serialize, carGroup: walkGroup, traffic, groundY, unlocked, describe, nearWater, autoRot, centre, isRoad, isRail, gain, recount, roadsBeside, reachable, served, wish, ground,
     get cap() { return cap; }, get level() { return level; }, get homes() { return homes; }, get shops() { return shops; }, FACE,
     treeList() { const o = []; for (const t of blds) if (t.type === 'tree') { const p = t.obj.position; o.push({ x: p.x, y: p.y, z: p.z, h: (t.obj.userData.sakura?.userData.top ?? 2) * 0.95 }); } return o; },

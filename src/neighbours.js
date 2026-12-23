@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { HALF, rng, makeNoise } from './world.js';
 import { enhance, std } from './look.js';
 import { M, box, cyl, glowMats, stoneLantern } from './temple.js';
-import { makeCar } from './buildings.js';
+import { FOLK, makeVillager } from './folk.js';
+import { theme } from './themes.js';
 import { bake, mat, hip, gable, palm, shadeTree, bush, winLit, poolWater, leaf, at } from './arch.js';
 
 const DIST = HALF + 72, R = 25;
@@ -13,6 +14,11 @@ const C = h => new THREE.Color(h);
 
 // height(x, z, n) in island space (-1..1, the bridge arrives at +z) and paint(y, slope, x, z, n)
 const LANDS = {
+  sakura: {
+    angle: 0.35,
+    height: (x, z, n) => { const r = Math.hypot(x, z) + n(x * 2.2, z * 2.2 + 6, 3) * 0.15; if (r > 0.92) return -(r - 0.9) * 26; return smooth(0.92 - r, 0, 0.11) * 1.25 + 5 * Math.exp(-((x - 0.15) ** 2 + (z + 0.45) ** 2) / 0.07) + 3 * Math.exp(-((x + 0.42) ** 2 + (z + 0.1) ** 2) / 0.05); },
+    paint: (y, s, x, z, n) => (y < 0.4 ? C('#e6d3a3') : s > 1.2 ? C('#8b867c') : C('#4f8a35').lerp(C('#7aa54a'), clamp(0.5 + n(x * 5, z * 5, 3), 0, 1))),
+  },
   lantern: {
     angle: 0.35,
     height: (x, z, n) => { const r = Math.hypot(x, z) + n(x * 2 + 5, z * 2, 3) * 0.12, ring = 1 - Math.abs(r - 0.66) / 0.24, hill = Math.exp(-((x + 0.1) ** 2 + (z + 0.66) ** 2) / 0.05) * 4.5; return ring > 0 ? 0.1 + smooth(ring, 0, 0.7) * 1.1 + hill * smooth(ring, 0, 0.4) : r < 0.66 ? -0.7 : -0.2 - (r - 0.9) * 26; },
@@ -40,9 +46,9 @@ function hut(r, wall, roofM, kind, s = 1.7, stilts = false) {
   for (const z of [-1, 1]) for (const x of [-0.3, 0.3]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.3), winLit); p.position.set(x * w, 0.33, z * (d / 2 + 0.01)); if (z < 0) p.rotation.y = Math.PI; g.add(p); }
   g.add(at(kind === 'gable' ? gable(w, d, 0.6, roofM, wall, 0.16) : hip(w, d, 0.5, roofM, 0.24), 0, h, 0)); g.scale.setScalar(s); return g;
 }
-function spruce(s) { const g = new THREE.Group(), n = std('spruceN', { color: '#3c6650', roughness: 0.9, flatShading: true }), sn = std('spruceS', { color: '#eef4f8', roughness: 0.9, flatShading: true }); g.add(cyl(0.05, 0.08, 0.5, M.timber())); for (let k = 0; k < 4; k++) { const w = 0.62 - k * 0.13, c = new THREE.Mesh(new THREE.ConeGeometry(w, 0.75, 7), n), t = new THREE.Mesh(new THREE.ConeGeometry(w * 0.8, 0.5, 7), sn); c.position.y = 0.6 + k * 0.42; t.position.y = c.position.y + 0.16; g.add(c, t); } g.scale.setScalar(s); return g; }
-function bamboo(r, s) { const g = new THREE.Group(), st = std('bstalk', { color: '#8fae4a', roughness: 0.5 }), lf = std('bleaf', { color: '#6fa83c', roughness: 0.8, flatShading: true }, { sss: 0.5, sssColor: '#c8f08a' }); for (let k = 0; k < 9; k++) { const x = (r() - 0.5) * 1.3, z = (r() - 0.5) * 1.3, h = 2.2 + r() * 1.5; g.add(cyl(0.03, 0.045, h, st, x, 0, z, 5)); for (let q = 0; q < 3; q++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28 + r() * 0.16, 0), lf); b.scale.y = 0.6; b.position.set(x + (r() - 0.5) * 0.4, h * (0.62 + q * 0.18), z + (r() - 0.5) * 0.4); g.add(b); } } g.scale.setScalar(s); return g; }
-function maple(r, s) { const g = new THREE.Group(), lf = std('emaple', { color: '#c8322a', roughness: 0.8, flatShading: true }, { sss: 0.8, sssColor: '#ff6a3a' }); g.add(cyl(0.07, 0.13, 0.9, M.timber())); for (let k = 0; k < 7; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42 + r() * 0.2, 0), lf); b.scale.y = 0.7; b.position.set((r() - 0.5) * 1.3, 1.05 + r() * 0.55, (r() - 0.5) * 1.3); g.add(b); } g.scale.setScalar(s); return g; }
+export function spruce(s) { const g = new THREE.Group(), n = std('spruceN', { color: '#3c6650', roughness: 0.9, flatShading: true }), sn = std('spruceS', { color: '#eef4f8', roughness: 0.9, flatShading: true }); g.add(cyl(0.05, 0.08, 0.5, M.timber())); for (let k = 0; k < 4; k++) { const w = 0.62 - k * 0.13, c = new THREE.Mesh(new THREE.ConeGeometry(w, 0.75, 7), n), t = new THREE.Mesh(new THREE.ConeGeometry(w * 0.8, 0.5, 7), sn); c.position.y = 0.6 + k * 0.42; t.position.y = c.position.y + 0.16; g.add(c, t); } g.scale.setScalar(s); return g; }
+export function bamboo(r, s) { const g = new THREE.Group(), st = std('bstalk', { color: '#8fae4a', roughness: 0.5 }), lf = std('bleaf', { color: '#6fa83c', roughness: 0.8, flatShading: true }, { sss: 0.5, sssColor: '#c8f08a' }); for (let k = 0; k < 9; k++) { const x = (r() - 0.5) * 1.3, z = (r() - 0.5) * 1.3, h = 2.2 + r() * 1.5; g.add(cyl(0.03, 0.045, h, st, x, 0, z, 5)); for (let q = 0; q < 3; q++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28 + r() * 0.16, 0), lf); b.scale.y = 0.6; b.position.set(x + (r() - 0.5) * 0.4, h * (0.62 + q * 0.18), z + (r() - 0.5) * 0.4); g.add(b); } } g.scale.setScalar(s); return g; }
+export function maple(r, s) { const g = new THREE.Group(), lf = std('emaple', { color: '#c8322a', roughness: 0.8, flatShading: true }, { sss: 0.8, sssColor: '#ff6a3a' }); g.add(cyl(0.07, 0.13, 0.9, M.timber())); for (let k = 0; k < 7; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42 + r() * 0.2, 0), lf); b.scale.y = 0.7; b.position.set((r() - 0.5) * 1.3, 1.05 + r() * 0.55, (r() - 0.5) * 1.3); g.add(b); } g.scale.setScalar(s); return g; }
 
 function makeIsland(id, seed) {
   const L = LANDS[id], noise = makeNoise(seed), r = rng(seed * 31 + 7), g = new THREE.Group(), h = (x, z) => L.height(x / R, z / R, noise);
@@ -58,7 +64,9 @@ function makeIsland(id, seed) {
   const taken = []; // [x, z, radius], so nothing grows through a house or a pool
   const scatter = (n, make, ok, gap = 1.1) => { for (let k = 0, t = 0; k < n && t < n * 30; t++) { const x = (r() * 2 - 1) * R * 0.86, z = (r() * 2 - 1) * R * 0.86, y = h(x, z), s = slope(x, z); if (Math.abs(x) < 2 && z > R * 0.45) continue; if (ok(y, s, x / R, z / R) && taken.every(q => Math.hypot(q[0] - x, q[1] - z) > q[2] + gap)) { put(make(), x, z); taken.push([x, z, gap]); k++; } } };
   const lamps = n => scatter(n, () => stoneLantern(2.2), (y, s) => y > 0.7 && y < 3 && s < 0.4);
-  if (id === 'lantern') {
+  if (id === 'sakura') {
+    scatter(46, () => maple2(r), (y, s) => y > 0.7 && s < 1); scatter(16, () => shadeTree(r, 3), (y, s) => y > 0.7 && s < 0.9); scatter(9, () => hut(r, mat.wood('#d8c8a8'), M.roof(), 'hip'), (y, s) => y > 0.8 && y < 2.6 && s < 0.35, 1.8); lamps(10);
+  } else if (id === 'lantern') {
     scatter(26, () => palm(r, 1.9 + r() * 0.6), (y, s) => y > 0.7 && s < 1); scatter(10, () => maple2(r), (y, s) => y > 0.8 && s < 0.9); scatter(24, () => bush(r, 3), (y, s) => y > 0.8 && s < 1.2);
     const th = mat.shingle('#b89a72'), wd = mat.wood('#c99a68'); for (let k = 0; k < 9; k++) { const a = 0.35 + k * 0.66, q = R * 0.44, x = Math.sin(a) * q, z = Math.cos(a) * q, b = hut(r, wd, th, 'hip', 1.7, true); b.position.set(x, 0.75, z); b.rotation.y = a; p.add(b); for (const e of [-1, 1]) p.add(cyl(0.08, 0.08, 3, M.timber(), x + e, -2, z, 6)); }
     const top = hut(r, wd, th, 'hip', 3); put(top, -0.1 * R, -0.66 * R, 0, 0); for (let k = 0; k < 72; k++) { const a = (k / 72) * 6.283, q = R * 0.5; const b = box(1.1, 0.08, 2.3, wd, Math.sin(a) * q, 0.62, Math.cos(a) * q, 1); b.rotation.y = a + Math.PI / 2; p.add(b); }
@@ -97,7 +105,8 @@ function makeBridge(a, b) { // a, b: Vector3 end points on land
 
 export function createNeighbours(scene, world) {
   const root = new THREE.Group(); root.name = 'neighbours'; scene.add(root); const list = {}; let time = 0;
-  Object.entries(LANDS).forEach(([id, L], k) => {
+  // when you live on one of these four, Sakura Isle takes its place on the horizon
+  Object.entries(LANDS).filter(([id]) => id !== 'sakura').map(([id, L]) => (id === theme.id ? ['sakura', { ...LANDS.sakura, angle: L.angle }] : [id, L])).forEach(([id, L], k) => {
     const dir = new THREE.Vector3(Math.sin(L.angle), 0, Math.cos(L.angle)), isl = makeIsland(id, 401 + k * 77); isl.g.position.copy(dir).multiplyScalar(DIST); isl.g.rotation.y = L.angle + Math.PI; root.add(isl.g); // its landing side faces home
     list[id] = { ...isl, id, dir, pos: isl.g.position, bridge: null, rise: 0, folk: [] };
   });
@@ -105,7 +114,7 @@ export function createNeighbours(scene, world) {
   function open(id, instant) {
     const o = list[id]; if (!o || o.bridge) return; let s = 20; for (let q = 20; q < HALF * 1.12; q += 0.5) if (world.heightAt(o.dir.x * q, o.dir.z * q) > 0.35) s = q; s -= 2.5; let e = R; for (let q = 4; q < R; q += 0.4) if (o.h(0, q) > 0.35) e = q; e -= 2;
     const a = o.dir.clone().multiplyScalar(s), b = o.dir.clone().multiplyScalar(DIST - e); a.y = Math.max(0.5, world.heightAt(a.x, a.z)); b.y = Math.max(0.5, o.h(0, e)); o.bridge = makeBridge(a, b); o.rise = instant ? 1 : 0; o.bridge.g.position.y = instant ? 0 : -11; root.add(o.bridge.g);
-    const r = rng(17 + id.length); for (let k = 0; k < 6; k++) { const m = bake(makeCar(r)); m.scale.setScalar(1.15); m.visible = false; root.add(m); o.folk.push({ m, t: r(), sp: (0.55 + r() * 0.35) * (k % 2 ? 1 : -1) / o.bridge.L, s: k % 2 ? 0.45 : -0.45 }); }
+    const r = rng(17 + id.length); for (let k = 0; k < 6; k++) { const m = makeVillager(Math.floor(r() * FOLK.length)); m.scale.setScalar(1.15); m.visible = false; root.add(m); o.folk.push({ m, t: r(), sp: (0.55 + r() * 0.35) * (k % 2 ? 1 : -1) / o.bridge.L, s: k % 2 ? 0.45 : -0.45 }); }
   }
   return {
     root, list, open, isOpen: id => !!list[id]?.bridge, R, DIST,

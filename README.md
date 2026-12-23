@@ -20,7 +20,7 @@ Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and
 - **Penthouse towers, offices and shopping streets:** pick the plot by dragging and the floors with a slider
 - **City services:** schools, police, fire stations, hospitals and post offices that reach homes along the roads
 - **Working logistics:** post vans bring mail, depot vans restock shops, trains run between joined stations, planes land at the airport
-- **Islands on the horizon:** four other islands stand in the sea around yours. When one is unlocked, a bridge rises and villagers walk across. Preview on localhost with `?unlock=lantern,frost,bamboo,ember`
+- **Five islands:** Sakura Isle, Lantern Atoll, Frost Peaks, Bamboo Reach and Ember Cove each have their own land, plants, weather, light and music (`src/themes.js`). The other four stand in the sea around yours, and bridges join them when unlocked. Preview on localhost with `?unlock=pass`
 - **Ten town levels:** earn experience, open new buildings and collect rewards. Well served homes earn up to three stars
 
 - **Build a village:** houses, ryokan inns, tea houses, markets and wooden docks, joined by stone paths you drag out in one line
@@ -30,7 +30,9 @@ Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and
 - **Harmony:** homes near trees, gardens, ponds and temples are calmer, so more people move in. New buildings open as the village grows
 - **Seasons and weather:** spring, summer, autumn and winter change trees, grass and petals; rain wets every surface, snow settles on roofs
 - **Day and night:** lanterns light the paths with real warm light, stars and a moon come out, shooting stars now and then
-- **Start screen:** name your island; more islands are planned
+- **Villagers:** twenty people with portraits and matching 3D bodies. Tap one to talk, or walk with them (`src/folk.js`)
+- **Music written as it plays:** calm generative music with a different key, tempo and instrument for every island (`src/audio.js`)
+- **What's new:** every update is announced once on the title screen (`src/news.js`)
 - **Settings:** mouse layout, invert zoom, edge scrolling, camera speed, graphics quality, tilt-shift, film grain, season, weather and sound
 - **Cloud saves (optional):** sign in with an email link to keep your island online
 
@@ -69,7 +71,7 @@ Push to `main` and the GitHub Actions workflow publishes the game to GitHub Page
 
 ## Roadmap
 
-- Island Pass (optional, one-time purchase, settings in `src/pass.js`): bridges to four islands, unlimited worlds, your own island shapes, two landmarks, photo mode. Checkout is not connected yet. Next: building on the other islands
+- Island Pass (optional, one-time purchase, settings in `src/pass.js`): towns on the four other islands, unlimited worlds, your own island shapes, two landmarks, photo mode. Checkout is not connected yet
 - Festivals, trade boats and more crops
 
 The core game stays free and open source.

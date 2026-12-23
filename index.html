@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>Tidetown: a calm sakura island builder in your browser</title>
+  <title>Tidetown: a calm island builder in your browser</title>
   <meta name="description" content="Tidetown is a free, calm 3D island builder in your browser. Grow a sakura village with temples, koi ponds, rice paddies and lantern paths. Shape the land, watch water flow, and live through four seasons of weather." />
-  <meta property="og:title" content="Tidetown: a calm sakura island builder" />
-  <meta property="og:description" content="Grow a cherry blossom village on your own island. Terraforming, flowing water, farming, seasons and weather. Free and open source." />
+  <meta property="og:title" content="Tidetown: a calm island and city builder" />
+  <meta property="og:description" content="Build a town on five very different islands. Terraforming, flowing water, farming, seasons and weather. Free and open source." />
   <meta name="theme-color" content="#0b1d2e" />
   <link rel="stylesheet" href="./src/style.css" />
 </head>
@@ -15,28 +15,33 @@
 
   <div id="loader"><img class="loader-mark" src="logo.webp" width="1200" height="415" alt="Tidetown" /><div class="loader-bar"><span></span></div></div>
 
-  <header id="hud">
-    <button id="btn-level" title="Town level"><b id="lv">1</b><span><i id="lvbar"></i></span></button>
+  <div id="corner">
+    <button class="icon-btn" id="btn-menu" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="brand" id="brand">Tidetown</div>
-    <div class="stats">
-      <div class="stat"><span class="k">Coins <em id="income"></em></span><span class="v" id="money">0</span></div>
-      <div class="stat"><span class="k">People</span><span class="v" id="pop">0</span></div>
-      <div class="stat"><span class="k">Food</span><span class="v" id="food">0</span></div>
-      <div class="stat"><span class="k">Stone</span><span class="v" id="stone">0</span></div>
-      <div class="stat hide-s"><span class="k">Harmony</span><span class="v" id="harmony">0%</span></div>
-      <div class="stat wide"><span class="k" id="season">Spring</span><span class="v" id="clock">06:00</span></div>
-    </div>
-    <div class="hud-actions">
-      <button class="icon-btn" id="btn-speed" title="Speed (space)">1x</button>
-      <button class="icon-btn hide-s" id="btn-save" title="Save">Save</button>
-      <button class="icon-btn" id="btn-settings-hud" title="Settings" aria-label="Settings">⚙︎</button>
-      <button class="icon-btn" id="btn-menu" title="Menu">Menu</button>
-    </div>
-  </header>
+  </div>
+  <div id="corner-r">
+    <button class="icon-btn" id="btn-save" title="Save">Save</button>
+    <button class="icon-btn" id="btn-settings-hud" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+  </div>
 
   <div id="dock">
+    <section id="panel" aria-label="Build">
+      <header><b id="panel-name">Homes</b><button id="panel-close" aria-label="Close">✕</button></header>
+      <nav id="toolbar"></nav>
+    </section>
     <div id="cats"></div>
-    <nav id="toolbar"></nav>
+    <footer id="hud">
+      <button id="btn-level" title="Town level"><b id="lv">1</b><span><i id="lvbar"></i></span></button>
+      <div id="speed" role="group" aria-label="Speed"><button data-s="3" title="Pause (space)" aria-label="Pause">❚❚</button><button data-s="0" class="on" title="Normal (1)" aria-label="Normal speed">▶</button><button data-s="1" title="Fast (2)" aria-label="Fast">▶▶</button><button data-s="2" title="Fastest (3)" aria-label="Fastest">▶▶▶</button></div>
+      <div class="stat time"><span class="v" id="clock">06:00</span><span class="k" id="season">Spring</span></div>
+      <div class="stats">
+        <div class="stat"><span class="k">People</span><span class="v" id="pop">0</span></div>
+        <div class="stat"><span class="k">Harmony</span><span class="v" id="harmony">0%</span></div>
+        <div class="stat"><span class="k">Food</span><span class="v" id="food">0</span></div>
+        <div class="stat"><span class="k">Stone</span><span class="v" id="stone">0</span></div>
+        <div class="stat money"><span class="k">Coins <em id="income"></em></span><span class="v" id="money">0</span></div>
+      </div>
+    </footer>
   </div>
   <div id="opts">
     <div id="opt-styles"></div>
@@ -65,6 +70,12 @@
     <div class="info"><div class="name"></div><div class="meta"></div></div>
     <button class="btn small danger" id="sel-remove">Remove</button>
     <button class="btn small icon" id="sel-close" aria-label="Close">✕</button>
+  </div>
+  <div id="folkcard" role="dialog" aria-label="Villager">
+    <img id="folk-img" width="275" height="274" alt="" />
+    <div class="folk-in"><b id="folk-name"></b><small id="folk-job"></small><p id="folk-say"></p>
+      <div class="folk-row"><button class="btn small" id="folk-talk">Talk</button><button class="btn small ghost" id="folk-follow">Walk with them</button></div></div>
+    <button class="x-close small" id="folk-close" aria-label="Close">✕</button>
   </div>
   <div id="tooltip"></div>
   <div id="toast"></div>
@@ -96,11 +107,11 @@
       <h2>Settings</h2>
       <h3>Controls</h3>
       <label class="set">Mouse layout
-        <select id="set-layout"><option value="builder">Builder: left pans, right turns</option><option value="classic">Classic: left turns, right pans</option></select></label>
+        <select id="set-layout"><option value="builder">City builder: right or middle drag turns, right click cancels</option><option value="classic">Classic: left turns, right pans</option></select></label>
       <label class="set">Camera speed<input id="set-camspeed" type="range" min="0.4" max="2" step="0.1" /></label>
       <label class="set check"><input id="set-invert" type="checkbox" /> Invert zoom</label>
       <label class="set check"><input id="set-edge" type="checkbox" /> Move the camera at screen edges</label>
-      <p class="tiny">When a build tool is on, left click builds, right drag turns (or pans in Classic), middle drag pans. Keys: WASD or arrows move, Q and E turn, R and F zoom, T turns a building, space pauses, Esc puts tools away.</p>
+      <p class="tiny">Left click builds, or drags the map when no tool is on. Keys: WASD or arrows move, Q and E turn, R and F zoom, T turns a building, B removes, space pauses, 1 2 3 set the speed, Esc puts tools away.</p>
       <h3>Graphics</h3>
       <label class="set">Quality
         <select id="set-quality"><option value="high">High: soft shadows, AO, god rays</option><option value="balanced">Balanced</option><option value="low">Low: for older phones</option></select></label>
@@ -112,13 +123,16 @@
       <label class="set">Weather
         <select id="set-weather"><option value="auto">Changes on its own</option><option value="clear">Clear</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option><option value="snow">Snow</option></select></label>
       <h3>Sound</h3>
-      <label class="set check"><input id="set-sound" type="checkbox" /> Ambient sound and chimes</label>
-      <label class="set">Volume<input id="set-volume" type="range" min="0" max="1" step="0.05" /></label>
+      <label class="set check"><input id="set-music" type="checkbox" /> Island music</label>
+      <label class="set">Music volume<input id="set-musicvol" type="range" min="0" max="1" step="0.05" /></label>
+      <label class="set check"><input id="set-sound" type="checkbox" /> Wind, sea and rain</label>
+      <label class="set">Sound volume<input id="set-volume" type="range" min="0" max="1" step="0.05" /></label>
       <div class="row"><button class="btn" id="btn-settings-close">Done</button></div>
     </div>
   </div>
 
   <div id="title" class="hidden">
+    <div id="t-bg" aria-hidden="true"></div>
     <div class="t-col">
       <h1><img src="logo.webp" width="1200" height="415" alt="Tidetown" /></h1>
       <p class="t-sub">Build a town. Grow an island. Take your time.</p>
@@ -131,6 +145,8 @@
         <button id="t-pass" class="art" data-pass aria-label="Island Pass, lifetime access for $12"><img src="ui/pass.webp" width="850" height="478" alt="" /><small>Lifetime access, $12</small></button>
       </nav>
     </div>
+    <p id="t-where"></p>
+    <button id="t-news">What's new<i></i></button>
     <p class="t-foot">An AlgoVault game. Free and open source.</p>
   </div>
 
@@ -145,6 +161,8 @@
     </div>
   </div>
 
+  <div id="news" class="sheet hidden"><div class="sheet-card newscard"><img id="news-img" alt="" /><small id="news-date"></small><h2 id="news-title"></h2><ul id="news-list"></ul><div class="row"><button class="btn" id="news-ok">Play</button></div></div></div>
+
   <div id="worlds" class="sheet hidden"><div class="sheet-card">
     <h2>My worlds</h2><p class="muted" id="world-note"></p><div id="world-list"></div>
     <div class="row"><button class="btn" id="world-new">New island</button><button class="btn ghost" id="world-create">Create your own</button></div>
@@ -154,11 +172,12 @@
     <h2>Create your own island</h2>
     <div class="own"><div class="own-map"><canvas id="map" width="240" height="240"></canvas><button class="btn small ghost" id="own-shuffle">Try another shape</button></div>
     <div class="own-set">
+      <label class="set">Climate<select id="own-theme"><option value="sakura">Four seasons</option><option value="lantern">Tropical</option><option value="frost">Snow</option><option value="bamboo">Misty and green</option><option value="ember">Autumn and black sand</option></select></label>
       <label class="set">Size<input id="own-size" type="range" min="0.7" max="1.15" step="0.05" value="1" /></label>
       <label class="set">Mountains<input id="own-hills" type="range" min="0" max="5" step="1" value="2" /></label>
       <label class="set">Mountain height<input id="own-height" type="range" min="0.4" max="1.3" step="0.1" value="1" /></label>
       <label class="set">Ragged coast<input id="own-coast" type="range" min="0.2" max="1.7" step="0.1" value="1" /></label>
-      <label class="set check"><input id="own-lagoon" type="checkbox" /> Lagoon</label>
+      <div class="two"><label class="set check"><input id="own-lagoon" type="checkbox" /> Lagoon</label><label class="set check"><input id="own-volcano" type="checkbox" /> Volcano</label></div>
       <label class="namefield"><span>Name</span><input id="own-name" maxlength="32" placeholder="My island" /></label>
     </div></div>
     <div class="row"><button class="btn" id="own-go">Create and play</button></div>

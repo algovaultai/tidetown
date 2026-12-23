@@ -140,9 +140,10 @@ export function shadeTree(r, s = 1) { const g = new THREE.Group(); g.add(cyl(0.0
 export function cypress(s = 1) { const g = new THREE.Group(), c = new THREE.Mesh(new THREE.SphereGeometry(0.1 * s, 7, 8), leaf('#2f5630')); c.scale.y = 4.6; c.position.y = 0.5 * s; c.castShadow = true; g.add(c, cyl(0.02, 0.025, 0.12, M.timber())); return g; }
 export function palm(r, s = 1) {
   const g = new THREE.Group(); let x = 0; const lean = (r() - 0.5) * 0.12;
-  for (let k = 0; k < 7; k++) { g.add(cyl(0.024 * s, 0.031 * s, 0.19 * s, mat.wood('#b99f80'), x, k * 0.18 * s, 0, 6)); x += lean * 0.35 * s; }
-  const fm = std('frond', { color: '#5c9440', roughness: 0.7, side: THREE.DoubleSide }, { sss: 0.6, sssColor: '#b8e07a' });
-  for (let k = 0; k < 9; k++) { const p = new THREE.PlaneGeometry(0.11, 0.62, 2, 5), a = p.attributes.position; for (let i = 0; i < a.count; i++) { const t = a.getY(i) / 0.62 + 0.5, w = Math.sin(Math.PI * (0.12 + t * 0.86)); a.setXYZ(i, a.getX(i) * w, 0.16 * Math.sin(t * 2.4) - t * t * 0.26 - Math.abs(a.getX(i)) * 0.35, t * 0.62); } p.computeVertexNormals(); const f = new THREE.Mesh(p, fm); f.position.set(x, 1.28 * s, 0); f.rotation.y = (k / 9) * 6.28 + r() * 0.3; f.scale.setScalar(s); f.castShadow = true; g.add(f); }
+  for (let k = 0; k < 7; k++) { g.add(cyl(0.024 * s, 0.031 * s, 0.19 * s, std('palmbark', { color: '#8d765a', roughness: 0.95, flatShading: true }), x, k * 0.18 * s, 0, 7)); x += lean * 0.35 * s; }
+  const fm = std('frond', { color: '#3f8a4a', roughness: 0.55, side: THREE.DoubleSide }, { sss: 0.6, sssColor: '#b8e07a' });
+  for (let k = 0; k < 3; k++) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.042 * s, 8, 6), std('coconut', { color: '#6b4a2c', roughness: 0.9 })); c.position.set(x + Math.cos(k * 2.1) * 0.05 * s, 1.25 * s, Math.sin(k * 2.1) * 0.05 * s); g.add(c); }
+  for (let k = 0; k < 14; k++) { const p = new THREE.PlaneGeometry(0.2, 0.62, 4, 7), a = p.attributes.position; for (let i = 0; i < a.count; i++) { const t = a.getY(i) / 0.62 + 0.5, w = Math.sin(Math.PI * (0.12 + t * 0.86)); a.setXYZ(i, a.getX(i) * w, 0.16 * Math.sin(t * 2.4) - t * t * (0.2 + (k % 3) * 0.13) - Math.abs(a.getX(i)) * 0.55, t * (0.62 + (k % 2) * 0.1)); } p.computeVertexNormals(); const f = new THREE.Mesh(p, fm); f.position.set(x, 1.28 * s, 0); f.rotation.y = (k / 14) * 6.28 + r() * 0.3; f.scale.setScalar(s); f.castShadow = true; g.add(f); }
   return g;
 }
 function lawn(g, W, D, m) { const l = new THREE.Mesh(new THREE.BoxGeometry(W, 0.05, D), m); l.position.y = 0.012; l.receiveShadow = true; g.add(l); }

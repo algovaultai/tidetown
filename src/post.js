@@ -54,10 +54,10 @@ export function createGodRays() {
 // a soft vignette, faint chromatic fringe at the edges and fine film grain.
 export function createCinematic() {
   return new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uFocus: { value: 0.55 }, uBlur: { value: 1 }, uNight: { value: 0 }, uGrain: { value: 1 } },
+    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uFocus: { value: 0.55 }, uBlur: { value: 1 }, uNight: { value: 0 }, uGrain: { value: 1 }, uLow: { value: new THREE.Color('#ffffff') }, uHigh: { value: new THREE.Color('#ffffff') } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `
-      uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; uniform float uFocus; uniform float uBlur; uniform float uNight; uniform float uGrain; varying vec2 vUv;
+      uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; uniform float uFocus; uniform float uBlur; uniform float uNight; uniform float uGrain; uniform vec3 uLow; uniform vec3 uHigh; varying vec2 vUv;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         float band = smoothstep(0.18, 0.55, abs(vUv.y - uFocus)) * uBlur;
@@ -81,6 +81,7 @@ export function createCinematic() {
         float l = dot(col, vec3(0.299, 0.587, 0.114));
         col = mix(col, col * vec3(0.94, 1.0, 1.04) + vec3(0.0, 0.01, 0.02), (1.0 - l) * 0.5);
         col = mix(col, col * vec3(1.05, 1.0, 0.95), l * 0.5);
+        col *= mix(uLow, uHigh, smoothstep(0.1, 0.8, l)); // each island has its own film colour
         col = mix(vec3(l), col, 1.05 - uNight * 0.12);
         // vignette and grain
         col *= 1.0 - smoothstep(0.35, 1.05, length(c * vec2(1.15, 1.0))) * 0.38;

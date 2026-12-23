@@ -1,5 +1,10 @@
 // Every building is made in code, so the game ships with no model files.
 // The style: a calm Japanese village in cherry blossom season.
+import { villagerLamp } from './folk.js';
+import { theme } from './themes.js';
+import { spruce, bamboo } from './neighbours.js';
+import { palm } from './arch.js';
+import { leafTree, RED } from './leaves.js';
 import * as THREE from 'three';
 import { rng, TILE, waterNormals } from './world.js';
 import { pbr } from './textures.js';
@@ -19,7 +24,7 @@ export const TYPES = {
   rail:      { name: 'Railway',    icon: '🛤️', cost: 120,   color: '#8a6f5a', on: 'land', line: true, lvl: 5, tip: 'Drag to lay track. It can cross roads. Join two stations to run trains.' },
   house:     { name: 'Home',       icon: '🏠', cost: 500,   color: '#e8c9a0', on: 'land', road: true, size: [1, 1, 4, 4], styled: true, home: true, tip: 'Drag to size it: cottage, house, villa, mansion or grand estate.' },
   tower:     { name: 'Penthouse tower', icon: '🏙️', cost: 1500, stone: 10, color: '#9fc0d8', on: 'land', road: true, size: [1, 1, 3, 3], styled: true, floors: [4, 24], home: true, lvl: 4, tip: 'Drag for the plot, use the slider for floors. A penthouse sits on top.' },
-  apartment: { name: 'Ryokan',     icon: '🏯', cost: 2200,  stone: 40, color: '#c9a27a', on: 'land', road: true, people: 20, lvl: 3, home: true, tip: 'Inn for 20 people. Needs a road or path.' },
+  apartment: { name: 'Inn',     icon: '🏯', cost: 2200,  stone: 40, color: '#c9a27a', on: 'land', road: true, people: 20, lvl: 3, home: true, tip: 'Inn for 20 people. Needs a road or path.' },
   shop:      { name: 'Tea house',  icon: '🍵', cost: 1200,  color: '#e26d5a', on: 'land', road: true, jobs: 8, joy: 2, shop: true, tip: '8 jobs. Earns more when it gets deliveries.' },
   store:     { name: 'Shops',      icon: '🛍️', cost: 1400,  color: '#f0a54a', on: 'land', road: true, size: [1, 1, 4, 2], styled: true, jobs: 9, shop: true, lvl: 2, tip: 'Drag for a longer shopping street. Earns more when it gets deliveries.' },
   office:    { name: 'Market',     icon: '🏮', cost: 3600,  stone: 30, color: '#f0a54a', on: 'land', road: true, jobs: 24, shop: true, lvl: 3, tip: '24 jobs. Busy and bright at night.' },
@@ -62,13 +67,14 @@ export const REACH = { tree: 1, park: 2, pond: 2, torii: 1, temple: 3, shop: 1 }
 
 // ---- lights at night ----
 // Light pools: soft warm light on the ground around lanterns. Contact shadows: soft dark patches under things.
-const poolMat = new THREE.ShaderMaterial({
+export const poolMat = new THREE.ShaderMaterial({
   uniforms: { uNight: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: 'uniform float uNight; varying vec2 vUv; void main(){ float d = length(vUv - 0.5) * 2.0; float a = pow(max(1.0 - d, 0.0), 2.2); gl_FragColor = vec4(vec3(1.0, 0.62, 0.3) * a * uNight * 0.75, 1.0); }',
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2,
 });
 const aoMat = new THREE.ShaderMaterial({
+  name: 'contact',
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: 'varying vec2 vUv; void main(){ vec2 d = abs(vUv - 0.5) * 2.0; float r = length(max(d - 0.55, 0.0)) / 0.45; float a = (1.0 - smoothstep(0.0, 1.0, r)) * 0.38; gl_FragColor = vec4(0.04, 0.05, 0.03, a); }',
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
@@ -268,7 +274,9 @@ function spring(r) {
   return g;
 }
 
-const BUILD = { farm, paddy, mine, spring, apartment, shop, office, park, tree: sakura, pond, torii: gate, temple, pier, pagoda: () => grammarBuilding('pagoda'), pavilion: () => grammarBuilding('pavilion') };
+// every island plants its own tree
+const treeR = v => rng((Number(v) || 0) * 17 + 3), themedTree = (...a) => { const v = a[1]; if (theme.id === 'sakura') return sakura(...a); const r = treeR(v), s = 0.85 + r() * 0.35, g = new THREE.Group(); g.add(theme.id === 'lantern' ? palm(r, 1.55 * s) : theme.id === 'frost' ? spruce(1.15 * s) : theme.id === 'bamboo' ? bamboo(r, 0.95 * s) : leafTree(r, RED)); g.rotation.y = r() * 6.28; return bake(g); };
+const BUILD = { farm, paddy, mine, spring, apartment, shop, office, park, tree: themedTree, pond, torii: gate, temple, pier, pagoda: () => grammarBuilding('pagoda'), pavilion: () => grammarBuilding('pavilion') };
 // spec: { variant, w, d (tiles, as the building sees them: w along its front), style, floors, lv }
 export function makeBuilding(type, spec = {}) {
   const { variant = 1, w = 1, d = 1, style = 'japan', floors = 0, lv = 1 } = spec, r = rng(variant * 9973 + 17), W = w * TILE - 0.12, D = d * TILE - 0.12;
@@ -296,21 +304,7 @@ export function makeRoad(kind, links, variant, c, h, railLinks) {
   return bake(g);
 }
 
-// ---- villagers and boats ----
-const villagerLamp = new THREE.MeshStandardMaterial({ color: '#ffd9a0', emissive: '#ffb050', emissiveIntensity: 0 });
-const kimono = ['#2c3e6b', '#8a3a3a', '#d9a3b5', '#4a6b4a', '#e8d8c0', '#6b4a7a', '#c96b3a'];
-export function makeCar(r) {
-  // a villager in a kimono, sometimes under a paper umbrella, carrying a little lantern at night
-  const g = new THREE.Group();
-  const cloth = std('kim' + Math.floor(r() * 7), { color: kimono[Math.floor(r() * kimono.length)], roughness: 0.9 }, { sss: 0.2 });
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.26, 8), cloth); body.position.y = 0.13; body.castShadow = true; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), std('skin', { color: '#e9c6a5', roughness: 0.7 }, { sss: 0.4, sssColor: '#ff9a7a' })); head.position.y = 0.29; head.castShadow = true; g.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.037, 10, 6, 0, 6.3, 0, 1.5), std('hair', { color: '#1c1a1a', roughness: 0.6 })); hair.position.y = 0.295; g.add(hair);
-  if (r() < 0.3) { const u = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.06, 12, 1, true), enhance(new THREE.MeshStandardMaterial({ color: ['#c8352b', '#e8d8b0', '#2c3e6b'][Math.floor(r() * 3)], side: THREE.DoubleSide, roughness: 0.8 }), { key: 'wagasa', sss: 0.8 })); u.position.y = 0.38; u.castShadow = true; g.add(u); }
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), villagerLamp); lamp.position.set(0.07, 0.16, 0.04); g.add(lamp);
-  g.userData.walker = true;
-  return g;
-}
+// ---- boats ----
 export function makeBoat(r) {
   // a wooden sampan with a little roof and a lantern at the stern
   const g = new THREE.Group();
