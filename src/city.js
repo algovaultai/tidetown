@@ -1,6 +1,7 @@
 // The town: what stands where, coins, people, harmony, services, deliveries, levels, villagers and boats.
 import * as THREE from 'three';
 import { N, TILE, tileToWorld, rng } from './world.js';
+import { openAll } from './pass.js';
 import { TYPES, REACH, STYLES, TIER_NAME, tierOf, specOf, makeBuilding, makeRoad, makeCar, makeBoat, bake } from './buildings.js';
 import { dispose } from './arch.js';
 import { createTraffic, spread } from './traffic.js';
@@ -24,7 +25,7 @@ export function createCity(scene, world, saved, hooks = {}) {
   const at = (i, j) => (inside(i, j) ? tiles[idx(i, j)] : null);
   const isRoadK = k => tiles[k]?.type === 'road' || tiles[k]?.type === 'street', isStreetK = k => tiles[k]?.type === 'street', isRailK = k => tiles[k]?.type === 'rail' || !!tiles[k]?.rail;
   const isRoad = (i, j) => inside(i, j) && isRoadK(idx(i, j)), isRail = (i, j) => inside(i, j) && isRailK(idx(i, j));
-  const unlocked = type => !TYPES[type].lvl || level >= TYPES[type].lvl;
+  const unlocked = type => openAll || !TYPES[type].lvl || level >= TYPES[type].lvl;
   const occupied = (i, j) => !!at(i, j);
   // lowest and highest ground under a block of cells
   function ground(i, j, w = 1, d = 1) { let lo = 1e9, hi = -1e9, m = 0, n = 0; const a = tileToWorld(i, j); for (let z = 0; z <= d * 3; z++) for (let x = 0; x <= w * 3; x++) { const h = world.heightAt(a.x - 0.95 + x * (w * TILE - 0.1) / (w * 3), a.z - 0.95 + z * (d * TILE - 0.1) / (d * 3)); lo = Math.min(lo, h); hi = Math.max(hi, h); m += h; n++; } return { lo, hi, mean: m / n, range: hi - lo }; }
@@ -193,7 +194,7 @@ export function createCity(scene, world, saved, hooks = {}) {
 
   function serialize() { const list = []; for (const t of blds) list.push([t.k, t.type, t.variant, Math.round((t.g ?? 0) * 100) / 100, t.w, t.d, t.rot, t.style || 0, t.floors || 0, t.lv || 1, Math.round((t.stock || 0) * 100) / 100, t.rail ? 1 : 0, Math.round(t.y * 1000) / 1000]); return { v: 4, n: N, money: Math.round(s.money), people: Math.round(s.people), best: s.best, food: Math.round(s.food), stone: Math.round(s.stone), xp: Math.round(s.xp), hour: s.hour, day: s.day, tiles: list }; }
   function load(data) {
-    for (const [k, type, variant, g, w, d, rot, style, floors, lv, stock, rail, y] of data.tiles) { if (!TYPES[type] || TYPES[type].locked || tiles[k]) continue; const i = k % N, j = (k / N) | 0; put({ type, i, j, variant, g: g ?? 0.1, w: w || 1, d: d || 1, rot, style: style || (TYPES[type].styled ? 'japan' : undefined), floors: floors || undefined, lv: lv || 1, stock: stock ?? 0.4, rail: !!rail, y }); }
+    for (const [k, type, variant, g, w, d, rot, style, floors, lv, stock, rail, y] of data.tiles) { if (!TYPES[type] || tiles[k]) continue; const i = k % N, j = (k / N) | 0; put({ type, i, j, variant, g: g ?? 0.1, w: w || 1, d: d || 1, rot, style: style || (TYPES[type].styled ? 'japan' : undefined), floors: floors || undefined, lv: lv || 1, stock: stock ?? 0.4, rail: !!rail, y }); }
     for (const t of blds) { t.rot ??= autoRot(t.i, t.j, t.w, t.d); t.y ??= TYPES[t.type].on === 'water' ? 0 : ground(t.i, t.j, t.w, t.d).mean; draw(t, true); }
     if (data.xp === undefined) { let x = (data.best || 0) * 3; for (const t of blds) x += Math.round(specOf(t.type, t.w, t.d, t.floors).cost / 60); s.xp = x; } // saves from before levels
     recount(); s.people = Math.min(cap, data.people ?? 0);

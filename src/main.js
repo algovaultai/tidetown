@@ -21,7 +21,7 @@ import { createAudio } from './audio.js';
 import { createCloud } from './cloud.js';
 import { growSave } from './grow.js';
 import { createNeighbours } from './neighbours.js';
-import { PASS, PERKS, hasPass, previewIslands } from './pass.js';
+import { PASS, PERKS, hasPass, previewIslands, tester, testAsFree, setTestAsFree, leaveTester } from './pass.js';
 
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del: k => { try { localStorage.removeItem(k); } catch {} } };
 const SLOT_KEY = 'tidetown.' + (store.get('tidetown.active') || 'slot1'), SET_KEY = 'tidetown.settings';
@@ -567,6 +567,15 @@ function photo(on) { document.body.classList.toggle('photo', on); if (on) { sele
 $('photo-done').onclick = () => photo(false);
 $('photo-save').onclick = () => { frame(0); const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = `${islandName.replace(/[^\p{L}\p{N} _-]/gu, '') || 'Tidetown'}.png`; a.click(); toast('Photo saved'); };
 
+// ---------- tester mode (only with the private link) ----------
+if (tester) {
+  $('tester').classList.remove('hidden'); $('tester-note').textContent = testAsFree ? 'You are seeing the game as a free player.' : 'Everything is open: the Island Pass and every town level. Only on this device.';
+  const reload = () => { if (started) { save(true); go('play'); } else go(); };
+  $('tester-coins').onclick = () => { city.s.money += 100000; city.s.stone += 1000; city.s.food += 1000; hud(); toast('Added 100,000 coins, 1,000 stone and 1,000 food'); };
+  $('tester-free').textContent = testAsFree ? 'Open everything' : 'See it as a free player'; $('tester-free').onclick = () => { setTestAsFree(!testAsFree); reload(); };
+  $('tester-off').onclick = () => { if (!confirm('Turn off tester mode on this device? Your private link turns it on again.')) return; leaveTester(); reload(); };
+}
+
 // ---------- the Island Pass ----------
 function openPass(why) {
   $('pass-why').textContent = why || ''; $('pass-why').style.display = why ? '' : 'none'; $('pass-price').textContent = `$${PASS.price}`;
@@ -632,7 +641,7 @@ const ISLANDS = [
 // ---------- the islands around yours ----------
 // An island is owned when the player has the Island Pass. Payments are not connected yet, so nothing is owned by default.
 // To see a bridge while developing, add ?unlock=lantern (or several: lantern,frost,bamboo,ember) to the address.
-const owned = new Set((params.get('unlock') || '').split(',').filter(id => near.list[id]));
+const owned = new Set(previewIslands.filter(id => near.list[id]));
 if (hasPass) Object.keys(near.list).forEach(id => owned.add(id));
 function unlockIsland(id) { // call this after a purchase
   owned.add(id); near.open(id); const o = near.list[id]; flyTo(o.dir.clone().multiplyScalar(HALF + 14), 54); toast(`The bridge to ${ISLANDS.find(x => x.id === id).name} is rising`, 4200); paintChips(); audio.click(392, 0.6, 'sine');

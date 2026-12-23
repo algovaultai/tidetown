@@ -244,3 +244,4 @@ button:focus-visible, .island:focus-visible, input:focus-visible, select:focus-v
 #pass-buy { background: url('/ui/gold.webp') center / 100% 100% no-repeat; width: min(360px, 100%); aspect-ratio: 651 / 200; display: block; margin: 0 auto; border: 0; border-radius: 999px; box-shadow: none; font: 700 20px/1.1 'Tide Caslon', Georgia, serif; color: #2b1606; padding: 0 20px; } #pass-buy:hover { filter: brightness(1.08); } .pass-foot { padding-top: 8px; }
 @media (max-height: 760px) { #pass-buy { aspect-ratio: auto; height: 74px; width: 290px; font-size: 17px; } }
 @media (max-height: 460px) { #t-menu .plate.gp { padding-left: 70px !important; } #t-menu .plate.gp span { font-size: 17px; } #t-menu .plate.gp small { font-size: 10.5px; max-width: 130px; margin-top: 1px; } }
+#tester.hidden { display: none; }
