@@ -161,3 +161,17 @@ body:not(.playing) #hud, body:not(.playing) #dock { opacity: 0; pointer-events: 
   #toast { top: calc(env(safe-area-inset-top) + 112px); max-width: calc(100vw - 32px); }
 }
 @media (max-width: 760px) { #opts { bottom: calc(env(safe-area-inset-bottom) + 188px); } #levelup { width: calc(100vw - 48px); padding: 18px 20px; } .lu-n { font-size: 25px; } }
+/* island pictures */
+.island .art { height: auto; aspect-ratio: 3 / 2; }
+.island .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (min-width: 761px) {
+  #islands { grid-template-columns: 2fr 1fr 1fr; }
+  .island.open { grid-row: span 2; display: flex; flex-direction: column; } .island.open .art { aspect-ratio: auto; flex: 1; min-height: 200px; } .island.open .iname { font-size: 17px; }
+}
+@media (max-width: 760px) {
+  .island:nth-child(n+4) { display: block; } .island.open { grid-column: 1 / -1; } .island.open .art { aspect-ratio: 2 / 1; } .island.locked .idesc { display: none; }
+  #start { overflow-y: auto; padding: 12px 0; } .start-card { padding: 18px; } .start-sub { margin-bottom: 12px; }
+}
+#start { overflow-y: auto; align-items: safe center; }
+.island.locked:has(img) { opacity: .85; filter: saturate(.85); }
+@media (max-width: 760px) { .island.open .art { aspect-ratio: 5 / 2; } .island.locked .art { aspect-ratio: 2 / 1; } .island .iname { margin-top: 6px; } #islands { gap: 8px; } .namefield { margin-top: 12px; } #start .row { margin-top: 12px; } }
