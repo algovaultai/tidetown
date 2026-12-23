@@ -248,9 +248,9 @@ export function createWorld(renderer, scene, seed, savedHeights) {
     const lightDir = elev > -0.05 ? sunDir : new THREE.Vector3(-sunDir.x, 0.8, -sunDir.z).normalize();
     sun.position.copy(lightDir).multiplyScalar(170);
     sun.color.setHSL(elev > -0.05 ? 0.09 + day * 0.04 : 0.6, (elev > -0.05 ? 0.6 - day * 0.45 : 0.4) * (1 - cloud * 0.7), elev > -0.05 ? 0.75 : 0.7);
-    sun.intensity = (elev > -0.05 ? 0.5 + day * 2.4 : 0.75) * (1 - cloud * 0.72);
-    sun.shadow.radius = 7 + cloud * 14;
-    hemi.intensity = 0.4 + day * 0.35 + cloud * 0.25 * day;
+    sun.intensity = (elev > -0.05 ? 0.5 + day * 3.9 : 0.75) * (1 - cloud * 0.72);
+    sun.shadow.radius = 4 + cloud * 14;
+    hemi.intensity = 0.4 + day * 0.3 + cloud * 0.35 * day;
     hemi.color.setHSL(0.58, 0.5 * (1 - cloud * 0.6), 0.55 + day * 0.25);
     renderer.toneMappingExposure = 0.55 + day * 0.1 - cloud * 0.04;
     scene.fog.color.copy(fogNight).lerp(fogDay, day).lerp(fogDusk, dusk * 0.6).lerp(fogStorm.clone().multiplyScalar(0.3 + day * 0.7), cloud * 0.75);
@@ -267,7 +267,7 @@ export function createWorld(renderer, scene, seed, savedHeights) {
       if (envRT) envRT.dispose();
       envRT = pmrem.fromScene(envScene);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = (0.25 + day * 0.75) * (1 - cloud * 0.3);
+      scene.environmentIntensity = (0.22 + day * 0.1) * (1 + cloud * 0.9); // the sky fills shadows softly without washing them out
     }
   }
 
@@ -298,6 +298,20 @@ export function createWorld(renderer, scene, seed, savedHeights) {
     }
     return changed;
   }
+  // Levels a plot for a building and blends its edges into the land around it.
+  function flatten(x0, z0, x1, z1, y, locked) {
+    const M = 1.1, i0 = Math.max(1, Math.floor((x0 - M + SIZE / 2) / STEP)), i1 = Math.min(G - 2, Math.ceil((x1 + M + SIZE / 2) / STEP)), j0 = Math.max(1, Math.floor((z0 - M + SIZE / 2) / STEP)), j1 = Math.min(G - 2, Math.ceil((z1 + M + SIZE / 2) / STEP));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = -SIZE / 2 + i * STEP, z = -SIZE / 2 + j * STEP, e = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+      if (e > M) continue;
+      const inside = e < 0.01, k = j * G + i;
+      if (!inside && locked(...worldToTile(x, z))) continue;
+      const t = inside ? 1 : 1 - THREE.MathUtils.smoothstep(e, 0.1, M);
+      if (H[k] < 0.05 && !inside) continue;
+      H[k] += (y - H[k]) * t;
+    }
+    dirty = dirty ? [Math.min(dirty[0], i0), Math.min(dirty[1], j0), Math.max(dirty[2], i1), Math.max(dirty[3], j1)] : [i0, j0, i1, j1];
+  }
   // Applies height changes to the mesh, grass and tile types (called a few times a second while you sculpt).
   function commitTerrain() {
     if (!dirty) return null;
@@ -308,13 +322,13 @@ export function createWorld(renderer, scene, seed, savedHeights) {
     syncHeightTex();
     const a = worldToTile(-SIZE / 2 + i0 * STEP - 2, -SIZE / 2 + j0 * STEP - 2), b = worldToTile(-SIZE / 2 + i1 * STEP + 2, -SIZE / 2 + j1 * STEP + 2);
     const changedTiles = [];
-    for (let j = Math.max(0, a[1]); j <= Math.min(N - 1, b[1]); j++) for (let i = Math.max(0, a[0]); i <= Math.min(N - 1, b[0]); i++) { const before = kinds[j * N + i]; classifyTile(i, j); if (before !== kinds[j * N + i]) changedTiles.push([i, j]); }
+    for (let j = Math.max(0, a[1]); j <= Math.min(N - 1, b[1]); j++) for (let i = Math.max(0, a[0]); i <= Math.min(N - 1, b[0]); i++) { classifyTile(i, j); changedTiles.push([i, j]); }
     return changedTiles;
   }
 
   return {
     kinds, tileY, H, heightAt, terrain, grass, water, sky, sun, state, night,
-    setTime, terraform, commitTerrain, heightTex,
+    setTime, terraform, flatten, commitTerrain, heightTex,
     update(dt, camera) {
       water.material.uniforms.time.value += dt * (0.6 + state.cloud * 0.8);
       grass.update(dt);

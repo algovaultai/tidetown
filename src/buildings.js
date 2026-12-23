@@ -7,21 +7,39 @@ import { std, enhance, look } from './look.js';
 import { M, glowMats, setGlow, roof, box, cyl, grammarBuilding, stoneLantern, chochin, torii } from './temple.js';
 import { makeSakura } from './sakura.js';
 import { makePond } from './pond.js';
+import { bake, makeHome, setWindows, headLight, tailLight, car, tierOf, TIER_NAME, STYLES, mat, at } from './arch.js';
+import { civic, streetTile, railTile, draped } from './civic.js';
+export { STYLES, TIER_NAME, tierOf, car };
 
+// size: [min w, min d, max w, max d] in tiles for buildings you drag to size. fix: [w, d] for set sizes.
+// lvl: town level that opens it. up: running cost per hour. serve: how many road tiles its service reaches.
 export const TYPES = {
-  road:      { name: 'Path',       icon: '🪨', cost: 30,    color: '#a8a296', on: 'land', paint: true, tip: 'Stone path. Drag to draw. Lanterns light it at night.' },
-  house:     { name: 'House',      icon: '🏠', cost: 500,   color: '#e8c9a0', on: 'land', road: true, people: 4, tip: 'Home for 4 people. Needs a path.' },
-  apartment: { name: 'Ryokan',     icon: '🏯', cost: 2200,  stone: 40,  color: '#c9a27a', on: 'land', road: true, people: 20, unlock: 16, tip: 'Inn for 20 people. Needs a path.' },
-  shop:      { name: 'Tea house',  icon: '🍵', cost: 1200,  color: '#e26d5a', on: 'land', road: true, jobs: 8, joy: 2, tip: '8 jobs. Workers earn coins.' },
-  office:    { name: 'Market',     icon: '🏮', cost: 3600,  stone: 30,  color: '#f0a54a', on: 'land', road: true, jobs: 24, unlock: 30, tip: '24 jobs. Busy and bright at night.' },
+  road:      { name: 'Path',       icon: '🪨', cost: 30,    color: '#a8a296', on: 'land', line: true, tip: 'Stone path. Drag to draw.' },
+  street:    { name: 'Street',     icon: '🛣️', cost: 60,    color: '#6b7078', on: 'land', line: true, lvl: 2, tip: 'Paved street with lamps. Cars and vans go twice as fast here.' },
+  rail:      { name: 'Railway',    icon: '🛤️', cost: 120,   color: '#8a6f5a', on: 'land', line: true, lvl: 5, tip: 'Drag to lay track. It can cross roads. Join two stations to run trains.' },
+  house:     { name: 'Home',       icon: '🏠', cost: 500,   color: '#e8c9a0', on: 'land', road: true, size: [1, 1, 4, 4], styled: true, home: true, tip: 'Drag to size it: cottage, house, villa, mansion or grand estate.' },
+  tower:     { name: 'Penthouse tower', icon: '🏙️', cost: 1500, stone: 10, color: '#9fc0d8', on: 'land', road: true, size: [1, 1, 3, 3], styled: true, floors: [4, 24], home: true, lvl: 4, tip: 'Drag for the plot, use the slider for floors. A penthouse sits on top.' },
+  apartment: { name: 'Ryokan',     icon: '🏯', cost: 2200,  stone: 40, color: '#c9a27a', on: 'land', road: true, people: 20, lvl: 3, home: true, tip: 'Inn for 20 people. Needs a road or path.' },
+  shop:      { name: 'Tea house',  icon: '🍵', cost: 1200,  color: '#e26d5a', on: 'land', road: true, jobs: 8, joy: 2, shop: true, tip: '8 jobs. Earns more when it gets deliveries.' },
+  store:     { name: 'Shops',      icon: '🛍️', cost: 1400,  color: '#f0a54a', on: 'land', road: true, size: [1, 1, 4, 2], styled: true, jobs: 9, shop: true, lvl: 2, tip: 'Drag for a longer shopping street. Earns more when it gets deliveries.' },
+  office:    { name: 'Market',     icon: '🏮', cost: 3600,  stone: 30, color: '#f0a54a', on: 'land', road: true, jobs: 24, shop: true, lvl: 3, tip: '24 jobs. Busy and bright at night.' },
+  offices:   { name: 'Offices',    icon: '🏢', cost: 2600,  stone: 15, color: '#8fb6e8', on: 'land', road: true, size: [1, 1, 3, 3], floors: [3, 18], jobs: 5, lvl: 5, tip: 'Glass office block. Drag for the plot, slider for floors.' },
+  school:    { name: 'School',     icon: '🏫', cost: 4000,  color: '#e0b06a', on: 'land', road: true, fix: [3, 2], jobs: 10, up: 30, serve: 22, lvl: 2, tip: 'Serves homes along the roads around it.' },
+  police:    { name: 'Police',     icon: '🚓', cost: 3500,  color: '#6a90d0', on: 'land', road: true, fix: [2, 1], jobs: 8, up: 28, serve: 28, lvl: 3, tip: 'Patrols the roads around it.' },
+  fire:      { name: 'Fire station', icon: '🚒', cost: 3500, color: '#d8604a', on: 'land', road: true, fix: [2, 1], jobs: 8, up: 28, serve: 28, lvl: 3, tip: 'Keeps homes along its roads safe.' },
+  hospital:  { name: 'Hospital',   icon: '🏥', cost: 9000,  stone: 60, color: '#cfe4ea', on: 'land', road: true, fix: [3, 2], jobs: 26, up: 70, serve: 40, lvl: 4, tip: 'Ambulances reach homes a long way along the roads.' },
+  post:      { name: 'Post office', icon: '📮', cost: 1800, color: '#d8604a', on: 'land', road: true, fix: [2, 1], jobs: 6, up: 14, serve: 36, lvl: 2, tip: 'Post vans drive to homes one by one and bring the mail.' },
+  depot:     { name: 'Delivery depot', icon: '📦', cost: 3200, stone: 20, color: '#e8b23a', on: 'land', road: true, fix: [2, 2], jobs: 12, up: 20, serve: 60, lvl: 3, tip: 'Vans keep shops stocked. It also buys food in when the town runs short.' },
+  station:   { name: 'Railway station', icon: '🚉', cost: 7000, stone: 80, color: '#b8745a', on: 'land', road: true, fix: [3, 1], jobs: 14, up: 30, lvl: 5, tip: 'Put it beside railway track. Trains run between joined stations and bring visitors.' },
+  airport:   { name: 'Airport',    icon: '✈️', cost: 30000, stone: 300, color: '#a8c4d8', on: 'land', road: true, fix: [8, 4], jobs: 60, up: 140, lvl: 7, tip: 'Planes land and take off, bringing visitors and goods. Needs a large plot.' },
   park:      { name: 'Garden',     icon: '🪴', cost: 350,   color: '#8fb86a', on: 'land', joy: 3, tip: 'Moss, rocks and raked gravel. Adds harmony.' },
   tree:      { name: 'Sakura',     icon: '🌸', cost: 80,    color: '#ffb7cb', on: 'land', paint: true, joy: 2, tip: 'A cherry tree. It grows in, then blooms.' },
-  pond:      { name: 'Koi pond',   icon: '🐟', cost: 900,   stone: 20,   color: '#5fb0c0', on: 'land', joy: 4, unlock: 24, tip: 'Clear water with koi. Lots of harmony.' },
-  torii:     { name: 'Torii',      icon: '⛩️', cost: 600,   color: '#d9472a', on: 'land', joy: 2, tip: 'A gate. Looks lovely on a path.' },
-  temple:    { name: 'Temple',     icon: '🛕', cost: 6000,  stone: 250,  color: '#c0392b', on: 'land', joy: 8, unlock: 50, tip: 'A great hall. Harmony for the whole area.' },
+  pond:      { name: 'Koi pond',   icon: '🐟', cost: 900,   stone: 20, color: '#5fb0c0', on: 'land', joy: 4, lvl: 2, tip: 'Clear water with koi. Lots of harmony.' },
+  torii:     { name: 'Torii',      icon: '⛩️', cost: 600,   color: '#d9472a', on: 'land', joy: 2, tip: 'A gate. Looks lovely beside a path.' },
+  temple:    { name: 'Temple',     icon: '🛕', cost: 6000,  stone: 250, color: '#c0392b', on: 'land', joy: 8, lvl: 4, tip: 'A great hall. Harmony for the whole area.' },
   farm:      { name: 'Field',      icon: '🥬', cost: 250,   color: '#8aa040', on: 'land', jobs: 3, farm: 24, tip: 'Vegetables grow in stages and are harvested for food. They rest in winter.' },
-  paddy:     { name: 'Rice paddy', icon: '🌾', cost: 450,   color: '#b8c46a', on: 'land', jobs: 4, farm: 50, water: true, unlock: 12, tip: 'Flooded rice field. Needs water within 2 tiles: sea, pond, stream or spring.' },
-  mine:      { name: 'Mine',       icon: '⛏️', cost: 1100,  color: '#9a948a', on: 'hill', jobs: 8, mine: true, tip: 'Digs stone out of a hillside. Build it on a slope.' },
+  paddy:     { name: 'Rice paddy', icon: '🌾', cost: 450,   color: '#b8c46a', on: 'land', jobs: 4, farm: 50, water: true, lvl: 2, tip: 'Flooded rice field. Needs water within 2 tiles: sea, pond, stream or spring.' },
+  mine:      { name: 'Mine',       icon: '⛏️', cost: 1100,  color: '#9a948a', on: 'hill', jobs: 8, mine: true, tip: 'Digs stone out of a hillside. Build it on a steep slope.' },
   spring:    { name: 'Spring',     icon: '💧', cost: 200,   color: '#5fb0d0', on: 'any', tip: 'Fresh water bubbles up here and flows downhill.' },
   raise:     { name: 'Raise',      icon: '⛰️', cost: 4,     color: '#b49a72', terra: 'raise', tip: 'Drag to raise the land. Builds hills and mountains.' },
   lower:     { name: 'Lower',      icon: '🕳️', cost: 4,     color: '#8a7a62', terra: 'lower', tip: 'Drag to dig. Below sea level near the coast, the sea flows in.' },
@@ -32,6 +50,13 @@ export const TYPES = {
   pagoda:    { name: 'Pagoda',     icon: '🗼', cost: 9000,  color: '#ffd27a', locked: true, tip: 'Five-storey pagoda with the Island Pass.' },
   pavilion:  { name: 'Gold hall',  icon: '✨', cost: 14000, color: '#ffd27a', locked: true, tip: 'A golden pavilion with the Island Pass.' },
 };
+// What a building of a given size costs and holds.
+export function specOf(type, w = 1, d = 1, floors = 0, lv = 1) {
+  const T = TYPES[type], a = T.size ? w * d : 1, f = T.floors ? floors || T.floors[0] : 1, up = 1 + (lv - 1) * 0.3;
+  const cost = Math.round(T.floors ? T.cost * a * (0.4 + f * 0.15) : T.cost * a * (T.home && a > 4 ? 1.35 : 1));
+  const people = type === 'house' ? Math.round(4 * Math.pow(a, 0.75) * up) : type === 'tower' ? Math.round(a * f * 2.4 * up) : Math.round((T.people || 0) * up);
+  return { cost, stone: Math.round((T.stone || 0) * a * (T.floors ? f / 6 : 1)), people, jobs: Math.round((T.jobs || 0) * a * (T.floors ? f * 0.55 : 1)), tax: type === 'house' && a > 2 ? 1 + a * 0.16 : type === 'tower' ? 1.4 : 1, area: a };
+}
 // how far a building spreads harmony, in tiles
 export const REACH = { tree: 1, park: 2, pond: 2, torii: 1, temple: 3, shop: 1 };
 
@@ -52,7 +77,7 @@ function pool(r = 0.9, x = 0, z = 0) { const m = new THREE.Mesh(new THREE.PlaneG
 function contact(w, d, x = 0, z = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), aoMat); m.position.set(x, 0.015, z); m.renderOrder = 1; m.castShadow = false; m.receiveShadow = false; return m; }
 
 export const glow = glowMats;
-export function setNight(n) { setGlow(n); poolMat.uniforms.uNight.value = n; villagerLamp.emissiveIntensity = n * 5; }
+export function setNight(n) { setGlow(n); poolMat.uniforms.uNight.value = n; villagerLamp.emissiveIntensity = n * 5; setWindows(n); headLight.emissiveIntensity = 0.2 + n * 4; tailLight.emissiveIntensity = 0.3 + n * 2.5; }
 
 // ---- buildings ----
 function frameHouse(g, w, h, d, y = 0) {
@@ -65,19 +90,6 @@ function frameHouse(g, w, h, d, y = 0) {
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.7, h * 0.42), glowMats.shoji);
     sh.position.set(0, y + h * 0.68, z * (d / 2 + 0.006)); if (z < 0) sh.rotation.y = Math.PI; g.add(sh);
   }
-}
-function house(r) {
-  const g = new THREE.Group(), w = 1.15 + r() * 0.2, d = 0.95 + r() * 0.15, h = 0.62 + r() * 0.12;
-  g.add(contact(w + 0.6, d + 0.6));
-  g.add(box(w + 0.08, 0.08, d + 0.08, M.stone(), 0, 0, 0, 2));
-  frameHouse(g, w, h, d, 0.08);
-  // engawa: a wooden veranda along the front
-  const deck = box(w + 0.1, 0.05, 0.28, M.wood(), 0, 0.1, d / 2 + 0.14, 2); g.add(deck);
-  for (const x of [-w / 2, w / 2]) g.add(box(0.04, 0.12, 0.04, M.timber(), x, 0, d / 2 + 0.26));
-  const rf = roof(w, d, 0.42 + r() * 0.08, { o: 0.2, lift: 0.1, ridge: 0.85 }); rf.position.y = h + 0.08; g.add(rf);
-  if (r() > 0.45) { const l = stoneLantern(0.7); l.position.set(w / 2 + 0.15, 0, d / 2 + 0.35); g.add(l, pool(0.6, l.position.x, l.position.z)); }
-  if (r() > 0.5) { const p = pine(r, 0.7); p.position.set(-w / 2 - 0.1, 0, -d / 2 - 0.1); g.add(p); }
-  return g;
 }
 function apartment(r) {
   // ryokan: two floors, a skirt roof between them, a balcony and lanterns at the door
@@ -240,7 +252,12 @@ function mine(r) {
   for (let k = 0; k < 5; k++) { const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.05, 0), st); rock.position.set((r() - 0.5) * 0.15, 0.22, (r() - 0.5) * 0.2); cart.add(rock); }
   cart.position.set(0, 0.02, 0.95); g.add(cart);
   for (let k = 0; k < 7; k++) { const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.07 + r() * 0.06, 0), st); rock.position.set(0.55 + (r() - 0.5) * 0.3, 0.05, 0.75 + (r() - 0.5) * 0.3); rock.castShadow = true; g.add(rock); }
-  const l = stoneLantern(0.8); l.position.set(-0.55, 0, 0.6); g.add(l, pool(0.7, -0.55, 0.6));
+  // the headframe: a timber hoist with a winding wheel, so a mine reads as a mine from far away
+  for (const x of [-1, 1]) for (const z of [-1, 1]) { const leg = box(0.05, 1.5, 0.05, t, x * 0.2, 0.35, -0.35 + z * 0.2); leg.rotation.x = -z * 0.1; leg.rotation.z = x * 0.1; g.add(leg); }
+  for (const y of [0.75, 1.15, 1.55]) g.add(box(0.42, 0.04, 0.42, t, 0, y, -0.35));
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.022, 6, 18), mat.metal('#6a4a38')); wheel.position.set(0, 1.86, -0.35); wheel.rotation.y = Math.PI / 2; wheel.castShadow = true; g.add(wheel, box(0.02, 0.4, 0.02, mat.metal('#6a4a38'), 0, 1.66, -0.35, 0), box(0.02, 0.02, 0.4, mat.metal('#6a4a38'), 0, 1.85, -0.35, 0));
+  g.add(box(0.5, 0.36, 0.42, mat.wood('#c9a27a'), -0.62, 0, 0.1, 2)); const sr = box(0.6, 0.03, 0.54, mat.metal('#8a5a44'), -0.62, 0.38, 0.1, 0); sr.rotation.z = 0.12; g.add(sr);
+  const l = stoneLantern(0.8); l.position.set(-0.55, 0, 0.75); g.add(l, pool(0.7, -0.55, 0.75));
   return g;
 }
 function spring(r) {
@@ -251,28 +268,32 @@ function spring(r) {
   return g;
 }
 
-const BUILD = { farm, paddy, mine, spring, house, apartment, shop, office, park, tree: sakura, pond, torii: gate, temple, pier, pagoda: () => grammarBuilding('pagoda'), pavilion: () => grammarBuilding('pavilion') };
-export function makeBuilding(type, variant) {
-  const r = rng(variant * 9973 + 17), g = BUILD[type](r, variant);
-  if (!['park', 'tree', 'pier', 'pond'].includes(type)) g.rotation.y = 0;
+const BUILD = { farm, paddy, mine, spring, apartment, shop, office, park, tree: sakura, pond, torii: gate, temple, pier, pagoda: () => grammarBuilding('pagoda'), pavilion: () => grammarBuilding('pavilion') };
+// spec: { variant, w, d (tiles, as the building sees them: w along its front), style, floors, lv }
+export function makeBuilding(type, spec = {}) {
+  const { variant = 1, w = 1, d = 1, style = 'japan', floors = 0, lv = 1 } = spec, r = rng(variant * 9973 + 17), W = w * TILE - 0.12, D = d * TILE - 0.12;
+  if (type === 'house') return bake(makeHome({ style, W, D, area: w * d, r, lv }));
+  if (civic[type]) { const g = civic[type]({ W, D, w, d, r, style, floors: floors || TYPES[type].floors?.[0] || 1, lv }), tick = g.userData.tick; bake(g); g.userData.tick = tick; return g; }
+  const g = BUILD[type](r, variant);
+  if (['shop', 'apartment', 'office', 'park', 'torii', 'temple', 'mine', 'spring', 'pagoda', 'pavilion'].includes(type)) bake(g);
   return g;
 }
-export { stoneLantern };
+export { stoneLantern, bake };
 
-// ---- stone paths ----
+// ---- roads, streets and rails: they follow the slope of the land ----
 const gravelMat = std('pathGravel', { ...pbr('gravel', 1), color: '#d9d2c2' }, { rim: 0.1 });
 const flagMat = std('pathStone', { ...pbr('stone', 1), color: '#ffffff' }, { rim: 0.15 });
-export function makeRoad(links, variant) {
-  const g = new THREE.Group(), s = TILE;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(s, 0.04, s), gravelMat); base.position.y = 0.02; base.receiveShadow = true; g.add(base);
-  const core = new THREE.Mesh(new THREE.BoxGeometry(s * 0.6, 0.05, s * 0.6), flagMat); core.position.y = 0.025; core.receiveShadow = true; g.add(core);
-  [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dz], k) => {
-    if (!links[k]) return;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(dx ? s * 0.5 : s * 0.6, 0.051, dz ? s * 0.5 : s * 0.6), flagMat);
-    arm.position.set(dx * s * 0.25, 0.025, dz * s * 0.25); arm.receiveShadow = true; g.add(arm);
-  });
-  if (variant % 3 === 0) { const l = stoneLantern(1); l.position.set(s * 0.4, 0.04, s * 0.4); g.add(l, pool(0.9, s * 0.4, s * 0.4)); }
-  return g;
+// c: { x, z, y } tile centre, h(x, z) ground height
+export function makeRoad(kind, links, variant, c, h, railLinks) {
+  const g = new THREE.Group(), s = TILE, D = (x0, x1, z0, z1, lift, m, uv = 0.5) => g.add(draped(c, h, x0, x1, z0, z1, lift, m, uv));
+  if (kind === 'street') streetTile(g, D, links, variant, c, h);
+  else if (kind === 'road') {
+    D(-s / 2, s / 2, -s / 2, s / 2, 0.045, gravelMat); const a = s * 0.3; D(-a, a, -a, a, 0.06, flagMat);
+    [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dz], k) => { if (links[k]) dx ? D(Math.min(dx * a, dx * s / 2), Math.max(dx * a, dx * s / 2), -a, a, 0.06, flagMat) : D(-a, a, Math.min(dz * a, dz * s / 2), Math.max(dz * a, dz * s / 2), 0.06, flagMat); });
+    if (variant % 3 === 0) { const l = stoneLantern(1), o = s * 0.42; l.position.set(o, h(c.x + o, c.z + o) - c.y + 0.04, o); g.add(l); const p = pool(0.9, o, o); p.position.y = l.position.y + 0.05; g.add(p); }
+  }
+  if (kind === 'rail' || railLinks) railTile(g, D, railLinks || links, c, h, kind !== 'rail');
+  return bake(g);
 }
 
 // ---- villagers and boats ----

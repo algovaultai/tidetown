@@ -135,3 +135,29 @@ body:not(.playing) #hud, body:not(.playing) #dock { opacity: 0; pointer-events: 
   .start-title { font-size: 30px; }
   #brush { bottom: calc(env(safe-area-inset-bottom) + 175px); right: 8px; width: 160px; }
 }
+
+/* level badge, building options, level screens */
+#btn-level { appearance: none; border: 1px solid rgba(255,210,122,.5); background: rgba(255,210,122,.12); color: var(--ink); border-radius: 12px; padding: 5px 9px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-family: inherit; }
+#btn-level b { font-size: 16px; color: var(--accent); } #btn-level span { width: 46px; height: 5px; border-radius: 4px; background: rgba(255,255,255,.16); overflow: hidden; } #btn-level i, .lv-big i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .5s; }
+#income { font-style: normal; color: var(--good); text-transform: none; letter-spacing: 0; }
+#opts { position: fixed; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 176px); width: 262px; display: none; flex-direction: column; gap: 10px; padding: 12px; border-radius: 18px; background: var(--glass-strong); border: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); z-index: 10; font-size: 13px; }
+#opts.show { display: flex; } #opt-styles { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { appearance: none; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--ink); border-radius: 10px; padding: 6px 9px; font: 600 12px inherit; font-family: inherit; cursor: pointer; display: flex; gap: 5px; align-items: center; white-space: nowrap; }
+.chip.active { background: rgba(255,210,122,.2); border-color: rgba(255,210,122,.7); }
+.opt-foot { display: flex; align-items: center; gap: 8px; } #opt-size { flex: 1; color: var(--muted); font-size: 12px; line-height: 1.35; } #opt-turn { background: rgba(255,255,255,.1); color: var(--ink); border: 1px solid var(--line); font-size: 12px; padding: 7px 10px; }
+#selcard .meta { white-space: pre-line; line-height: 1.4; max-width: 330px; }
+.lv-big { height: 8px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; margin: 14px 0; }
+.lvrow { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; opacity: .6; } .lvrow.done { opacity: 1; } .lvrow b { width: 20px; color: var(--accent); } .lvrow small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+#levelup { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -14px) scale(.96); padding: 22px 34px; border-radius: 24px; text-align: center; background: var(--glass-strong); border: 1px solid rgba(255,210,122,.55); box-shadow: 0 0 60px rgba(255,210,122,.22); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); opacity: 0; pointer-events: none; transition: opacity .4s, transform .5s cubic-bezier(.2,.9,.3,1.2); z-index: 15; max-width: min(460px, calc(100vw - 32px)); }
+#levelup.show { opacity: 1; transform: translate(-50%, 0) scale(1); } .lu-k { color: var(--accent); font-weight: 650; } .lu-n { font-size: 30px; font-weight: 750; margin: 2px 0 8px; } .lu-o { font-size: 14px; line-height: 1.5; } .lu-r { color: var(--good); margin-top: 8px; font-weight: 650; }
+#cats { max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; } #cats::-webkit-scrollbar { display: none; }
+@media (max-width: 760px) { #opts { left: 8px; right: 8px; width: auto; bottom: calc(env(safe-area-inset-bottom) + 172px); gap: 8px; padding: 9px; } #opt-styles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } #btn-level span { display: none; } }
+@media (prefers-reduced-motion: reduce) { #levelup, #selcard { transition: opacity .2s; } }
+
+@media (max-width: 760px) {
+  #hud { flex-wrap: wrap; row-gap: 6px; justify-content: space-between; } .hud-actions { order: 2; }
+  .stats { order: 3; flex: 1 0 100%; justify-content: space-between; gap: 8px; } .stat .v { font-size: 13px; } .stat .k { font-size: 9.5px; } #income { display: none; }
+  .brand { display: block; order: 1; flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #btn-level { order: 0; }
+  #toast { top: calc(env(safe-area-inset-top) + 112px); max-width: calc(100vw - 32px); }
+}
+@media (max-width: 760px) { #opts { bottom: calc(env(safe-area-inset-bottom) + 188px); } #levelup { width: calc(100vw - 48px); padding: 18px 20px; } .lu-n { font-size: 25px; } }

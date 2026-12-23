@@ -1,287 +1,220 @@
-// The village: what stands on each tile, coins, people, harmony, villagers on the paths and boats at sea.
+// The town: what stands where, coins, people, harmony, services, deliveries, levels, villagers and boats.
 import * as THREE from 'three';
-import { N, TILE, LAND_Y, tileToWorld, rng } from './world.js';
-import { TYPES, REACH, makeBuilding, makeRoad, makeCar, makeBoat } from './buildings.js';
+import { N, TILE, tileToWorld, rng } from './world.js';
+import { TYPES, REACH, STYLES, TIER_NAME, tierOf, specOf, makeBuilding, makeRoad, makeCar, makeBoat, bake } from './buildings.js';
+import { dispose } from './arch.js';
+import { createTraffic, spread } from './traffic.js';
+import { levelOf, reward } from './levels.js';
 
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const FACE = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];
 const idx = (i, j) => j * N + i;
 const inside = (i, j) => i >= 0 && j >= 0 && i < N && j < N;
+const isNet = type => type === 'road' || type === 'street' || type === 'rail';
+export const SERVICES = { school: '🏫 school', police: '🚓 police', fire: '🚒 fire', hospital: '🏥 hospital', post: '📮 mail' };
 
 export function createCity(scene, world, saved, hooks = {}) {
   const root = new THREE.Group(); root.name = 'city'; scene.add(root);
-  const tiles = new Array(N * N).fill(null);   // { type, variant, obj }
-  const s = {
-    money: saved?.money ?? 25000, people: 0, jobs: 0, harmony: 0, best: saved?.best ?? 0,
-    food: saved?.food ?? 150, stone: saved?.stone ?? 80, hungry: false,
-    hour: saved?.hour ?? 8.5, day: saved?.day ?? 1,
-  };
+  // A building covers one or more cells; every cell it covers points to the same record.
+  const tiles = new Array(N * N).fill(null), blds = new Set();
+  const s = { money: saved?.money ?? 25000, people: 0, jobs: 0, harmony: 0, best: saved?.best ?? 0, food: saved?.food ?? 150, stone: saved?.stone ?? 80, hungry: false, hour: saved?.hour ?? 8.5, day: saved?.day ?? 1, xp: saved?.xp ?? 0, income: 0 };
+  let flow = null, level = 1, dirty = true, quiet = true;
 
-  const groundY = (i, j) => (['land', 'hill'].includes(world.kinds[idx(i, j)]) ? world.tileY[idx(i, j)] : 0);
-  const isRoad = (i, j) => inside(i, j) && tiles[idx(i, j)]?.type === 'road';
-  const nearRoad = (i, j) => DIRS.some(([dx, dz]) => isRoad(i + dx, j + dz));
-  const nearLand = (i, j) => DIRS.some(([dx, dz]) => inside(i + dx, j + dz) && (['land', 'beach'].includes(world.kinds[idx(i + dx, j + dz)]) || tiles[idx(i + dx, j + dz)]?.type === 'pier'));
-  const unlocked = type => !TYPES[type].unlock || s.best >= TYPES[type].unlock;
-
-  // Can this tool go on this tile? Returns null when it can, or the reason it can't.
-  function check(type, i, j) {
-    if (!inside(i, j)) return 'Off the map';
-    const t = TYPES[type], k = world.kinds[idx(i, j)], cur = tiles[idx(i, j)];
-    if (t.locked) return 'Comes with the Island Pass';
-    if (!unlocked(type)) return `Opens when ${t.unlock} people live here`;
-    if (type === 'bulldoze') return cur ? null : 'Nothing to remove';
-    if (cur) return 'Something is already here';
-    if (t.cost > s.money) return 'Not enough coins';
-    if ((t.stone || 0) > s.stone) return `Needs ${t.stone} stone. Build a mine on a hill`;
-    if (t.on === 'land' && k !== 'land') return k === 'hill' ? 'Too steep. Level the ground first' : 'Build on flat land';
-    if (t.on === 'hill' && k !== 'hill') return 'Mines go on a hillside';
-    if (t.on === 'any' && k !== 'land' && k !== 'hill') return 'Springs go on land';
-    if (flow && flow.depthAt(tileToWorld(i, j).x, tileToWorld(i, j).z) > 0.12 && t.on !== 'water') return 'There is water here';
-    if (t.water && !nearWater(i, j)) return 'Needs water within 2 tiles';
-    if (t.on === 'water' && !(k === 'shallow' || k === 'beach')) return 'Docks go in shallow water';
-    if (t.on === 'water' && !nearLand(i, j)) return 'Docks must touch the coast';
-    if (t.road && !nearRoad(i, j)) return 'Needs a path next to it';
-    return null;
-  }
-
-  let flow = null;
+  const kindAt = (i, j) => (inside(i, j) ? world.kinds[idx(i, j)] : 'deep');
+  const at = (i, j) => (inside(i, j) ? tiles[idx(i, j)] : null);
+  const isRoadK = k => tiles[k]?.type === 'road' || tiles[k]?.type === 'street', isStreetK = k => tiles[k]?.type === 'street', isRailK = k => tiles[k]?.type === 'rail' || !!tiles[k]?.rail;
+  const isRoad = (i, j) => inside(i, j) && isRoadK(idx(i, j)), isRail = (i, j) => inside(i, j) && isRailK(idx(i, j));
+  const unlocked = type => !TYPES[type].lvl || level >= TYPES[type].lvl;
+  const occupied = (i, j) => !!at(i, j);
+  // lowest and highest ground under a block of cells
+  function ground(i, j, w = 1, d = 1) { let lo = 1e9, hi = -1e9, m = 0, n = 0; const a = tileToWorld(i, j); for (let z = 0; z <= d * 3; z++) for (let x = 0; x <= w * 3; x++) { const h = world.heightAt(a.x - 0.95 + x * (w * TILE - 0.1) / (w * 3), a.z - 0.95 + z * (d * TILE - 0.1) / (d * 3)); lo = Math.min(lo, h); hi = Math.max(hi, h); m += h; n++; } return { lo, hi, mean: m / n, range: hi - lo }; }
+  const groundY = (i, j) => { const t = at(i, j); if (t && !isNet(t.type)) return t.y; return ['shallow', 'deep', 'beach'].includes(kindAt(i, j)) ? 0 : ground(i, j).mean; };
+  const centre = (i, j, w, d) => { const p = tileToWorld(i, j); p.x += (w - 1) * TILE / 2; p.z += (d - 1) * TILE / 2; return p; };
+  function* ring(i, j, w, d) { for (let x = 0; x < w; x++) { yield [i + x, j - 1, 0]; yield [i + x, j + d, 2]; } for (let z = 0; z < d; z++) { yield [i + w, j + z, 1]; yield [i - 1, j + z, 3]; } }
+  const roadsBeside = t => { const o = []; for (const [a, b] of ring(t.i, t.j, t.w, t.d)) if (isRoad(a, b)) o.push(idx(a, b)); return o; };
+  const railsBeside = t => { const o = []; for (const [a, b] of ring(t.i, t.j, t.w, t.d)) if (isRail(a, b)) o.push(idx(a, b)); return o; };
+  // Which side faces a road: the side with the most road beside it.
+  function autoRot(i, j, w, d) { const c = [0, 0, 0, 0]; for (const [a, b, q] of ring(i, j, w, d)) if (isRoad(a, b)) c[q]++; const m = Math.max(...c); return m ? c.indexOf(m) : 2; }
+  const nearLand = (i, j) => DIRS.some(([x, z]) => ['land', 'beach', 'hill'].includes(kindAt(i + x, j + z)) || at(i + x, j + z)?.type === 'pier');
   function nearWater(i, j) {
-    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
-      const a = i + di, b = j + dj; if (!inside(a, b)) continue;
-      const k = world.kinds[idx(a, b)], t = tiles[idx(a, b)];
-      if (k === 'shallow' || k === 'beach' || k === 'deep' || t?.type === 'pond' || t?.type === 'spring') return true;
-      if (flow) { const p = tileToWorld(a, b); if (flow.depthAt(p.x, p.z) > 0.05) return true; }
-    }
+    for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) { if (!inside(i + x, j + z)) continue; const k = kindAt(i + x, j + z), t = at(i + x, j + z); if (['shallow', 'beach', 'deep'].includes(k) || t?.type === 'pond' || t?.type === 'spring') return true; if (flow) { const p = tileToWorld(i + x, j + z); if (flow.depthAt(p.x, p.z) > 0.05) return true; } }
     return false;
   }
-  function downhill(i, j) { const p = tileToWorld(i, j); const dx = world.heightAt(p.x + 1, p.z) - world.heightAt(p.x - 1, p.z), dz = world.heightAt(p.x, p.z + 1) - world.heightAt(p.x, p.z - 1); return Math.atan2(-dx, -dz); }
-  function links(i, j) { return DIRS.map(([dx, dz]) => isRoad(i + dx, j + dz)); }
-  function faceAngle(i, j) { // which way a building turns to face its path
-    for (let k = 0; k < 4; k++) { const [dx, dz] = DIRS[k]; if (isRoad(i + dx, j + dz)) return [Math.PI, Math.PI / 2, 0, -Math.PI / 2][k]; }
-    return 0;
-  }
-  function draw(i, j, grown) {
-    const t = tiles[idx(i, j)]; if (!t) return;
-    if (t.obj) root.remove(t.obj);
-    const obj = t.type === 'road' ? makeRoad(links(i, j), t.variant) : makeBuilding(t.type, t.variant);
-    if (TYPES[t.type].road || t.type === 'torii') obj.rotation.y = faceAngle(i, j);
-    if (t.type === 'mine') obj.rotation.y = downhill(i, j);
-    if (obj.userData.crops) obj.userData.crops.userData.setGrowth(t.g ?? 0.2);
-    const p = tileToWorld(i, j); obj.position.set(p.x, groundY(i, j), p.z);
-    obj.userData.tile = [i, j];
-    if (grown && obj.userData.sakura) obj.userData.sakura.userData.grow.value = 1;
-    root.add(obj); t.obj = obj;
-    world.grass.setOccupied(i, j, t.type !== 'tree');
-  }
-  function redrawRoadsAround(i, j) { for (const [dx, dz] of [[0, 0], ...DIRS]) if (isRoad(i + dx, j + dz)) draw(i + dx, j + dz, true); }
 
-  function place(type, i, j, opts = {}) {
-    const why = check(type, i, j); if (why) return why;
-    if (type === 'bulldoze') {
-      const cur = tiles[idx(i, j)]; root.remove(cur.obj); tiles[idx(i, j)] = null; world.grass.setOccupied(i, j, false);
-      s.money += Math.round(TYPES[cur.type].cost * 0.4); s.stone += Math.round((TYPES[cur.type].stone || 0) * 0.5);
-      redrawRoadsAround(i, j); recount(); changed(); return null;
-    }
-    tiles[idx(i, j)] = { type, variant: opts.variant ?? Math.floor(Math.random() * 1e6), g: 0.05 };
-    if (!opts.free) { s.money -= TYPES[type].cost; s.stone -= TYPES[type].stone || 0; }
-    draw(i, j, opts.silent);
-    if (type === 'road') redrawRoadsAround(i, j);
-    if (!opts.silent) pop(tiles[idx(i, j)].obj);
-    recount(); changed();
+  // Can this go here? Returns null when it can, or the reason it can't. o: { w, d, floors }
+  function check(type, i, j, o = {}) {
+    const T = TYPES[type], w = o.w || T.fix?.[0] || 1, d = o.d || T.fix?.[1] || 1;
+    if (T.locked) return 'Comes with the Island Pass';
+    if (!unlocked(type)) return `Opens at town level ${T.lvl}`;
+    if (type === 'bulldoze') return at(i, j) ? null : 'Nothing to remove';
+    if (!inside(i, j) || !inside(i + w - 1, j + d - 1)) return 'Off the map';
+    const c = specOf(type, w, d, o.floors);
+    if (isNet(type)) { const t = at(i, j); if (t) { if (type === 'street' && t.type === 'road') return c.cost > s.money ? 'Not enough coins' : null; const straight = l => (l[0] || l[2]) !== (l[1] || l[3]) || !l.some(Boolean); if (type === 'rail' && isRoadK(idx(i, j)) && !t.rail) return straight(links(i, j, isRoad)) ? (c.cost > s.money ? 'Not enough coins' : null) : 'Track can only cross a straight road'; if (type !== 'rail' && t.type === 'rail') return straight(links(i, j, isRail)) ? (c.cost > s.money ? 'Not enough coins' : null) : 'Roads can only cross straight track'; return 'Something is already here'; } }
+    else for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) if (at(i + x, j + z)) return 'Something is already here';
+    if (c.cost > s.money) return `Costs ${c.cost.toLocaleString()} coins`;
+    if (c.stone > s.stone) return `Needs ${c.stone} stone. Build a mine on a hill`;
+    if (T.on === 'water') { const k = kindAt(i, j); return !(k === 'shallow' || k === 'beach') ? 'Docks go in shallow water' : !nearLand(i, j) ? 'Docks must touch the coast' : null; }
+    const g = ground(i, j, w, d);
+    if (g.lo < 0.28) return 'Too close to the water';
+    if (T.on === 'hill') return g.range < 0.7 ? 'Mines need a steep hillside' : null;
+    if (type !== 'tree' && T.on !== 'any') { const lim = isNet(type) ? (type === 'rail' ? 1 : 1.5) : 1.5 + 0.35 * (w + d); if (g.range > lim) return 'Too steep. Use Level or Smooth first'; }
+    if (flow) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) { const p = tileToWorld(i + x, j + z); if (flow.depthAt(p.x, p.z) > 0.12) return 'There is water here'; }
+    if (T.water && !nearWater(i, j)) return 'Needs water within 2 tiles';
+    if (T.road) { let ok = false; for (const [a, b] of ring(i, j, w, d)) if (isRoad(a, b)) { ok = true; break; } if (!ok) return 'Needs a road or path beside it'; }
     return null;
   }
-  function pop(obj) { obj.scale.setScalar(0.01); obj.userData.grow = 0; }
-  function changed() { hooks.onChange?.(); }
-  // where lanterns stand, for real lights at night
-  function lanterns() {
-    const out = [], v = new THREE.Vector3();
-    tiles.forEach(t => t?.obj?.traverse(o => { if (o.userData.light !== undefined) { o.getWorldPosition(v); out.push(v.clone().setY(v.y + o.userData.light * 0.9)); } }));
-    return out;
-  }
-  function springList() { const out = []; tiles.forEach((t, k) => t?.type === 'spring' && out.push(tileToWorld(k % N, Math.floor(k / N)))); return out; }
 
-  // ---- harmony ----
-  // Homes near sakura, gardens, ponds and temples are calmer, so more people want to live there.
-  function harmonyAt(i, j) {
-    let h = 0;
-    for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
-      const a = i + di, b = j + dj; if (!inside(a, b) || (!di && !dj)) continue;
-      const t = tiles[idx(a, b)]; if (!t) continue;
-      const reach = REACH[t.type]; if (!reach || Math.max(Math.abs(di), Math.abs(dj)) > reach) continue;
-      h += TYPES[t.type].joy || 0;
-    }
-    return h;
+  function links(i, j, test = isRoad) { return DIRS.map(([x, z]) => test(i + x, j + z)); }
+  function downhill(i, j) { const p = tileToWorld(i, j); return Math.atan2(world.heightAt(p.x - 1, p.z) - world.heightAt(p.x + 1, p.z), world.heightAt(p.x, p.z - 1) - world.heightAt(p.x, p.z + 1)); }
+  function draw(t, grown) {
+    if (t.obj) { root.remove(t.obj); dispose(t.obj); }
+    const p = centre(t.i, t.j, t.w, t.d); let o;
+    if (isNet(t.type)) { t.y = ground(t.i, t.j).mean; const c = { x: p.x, y: t.y, z: p.z }; o = makeRoad(t.type, links(t.i, t.j, t.type === 'rail' ? isRail : isRoad), t.variant, c, world.heightAt, t.rail ? links(t.i, t.j, isRail) : null); }
+    else { const side = t.rot % 2; o = makeBuilding(t.type, { variant: t.variant, w: side ? t.d : t.w, d: side ? t.w : t.d, style: t.style, floors: t.floors, lv: t.lv || 1 }); if (TYPES[t.type].road || t.type === 'torii') o.rotation.y = FACE[t.rot]; if (t.type === 'mine') o.rotation.y = downhill(t.i, t.j); }
+    if (o.userData.crops) o.userData.crops.userData.setGrowth(t.g ?? 0.2);
+    o.position.set(p.x, t.y, p.z); o.userData.tile = [t.i, t.j]; if (grown && o.userData.sakura) o.userData.sakura.userData.grow.value = 1;
+    root.add(o); t.obj = o; for (let z = 0; z < t.d; z++) for (let x = 0; x < t.w; x++) world.grass.setOccupied(t.i + x, t.j + z, t.type !== 'tree');
   }
-  let cap = 0;
+  const redrawNet = (i, j) => { for (const [x, z] of [[0, 0], ...DIRS]) { const t = at(i + x, j + z); if (t && isNet(t.type)) draw(t, true); } };
+  function put(t) { t.w ??= 1; t.d ??= 1; t.k = idx(t.i, t.j); for (let z = 0; z < t.d; z++) for (let x = 0; x < t.w; x++) tiles[idx(t.i + x, t.j + z)] = t; blds.add(t); }
+  function settle() { const list = world.commitTerrain(); if (!list) return; hooks.onTerrain?.(); const seen = new Set(); for (const [i, j] of list) { const t = at(i, j); if (t && !seen.has(t)) { seen.add(t); if (isNet(t.type)) draw(t, true); else if (t.type === 'tree' || t.type === 'spring') { t.y = ground(t.i, t.j).mean; if (t.obj) t.obj.position.y = t.y; } } } }
+
+  function place(type, i, j, o = {}) {
+    if (type === 'road' && at(i, j)?.type === 'street') return 'Something is already here';
+    if (TYPES[type].fix && !o.w) o = { ...o, w: TYPES[type].fix[0], d: TYPES[type].fix[1] };
+    const why = check(type, i, j, o); if (why && !(o.free && /coins|stone|level/.test(why))) return why;
+    if (type === 'bulldoze') return remove(at(i, j));
+    const T = TYPES[type], c = specOf(type, o.w || 1, o.d || 1, o.floors), old = at(i, j);
+    if (!o.free) { s.money -= c.cost; s.stone -= c.stone; gain(Math.max(1, Math.round(c.cost / 60))); }
+    if (old && isNet(type)) { if (type === 'rail') old.rail = true; else if (old.type === 'rail') { old.type = type; old.rail = true; } else old.type = type; redrawNet(i, j); changed(); return null; }
+    const t = { type, i, j, w: o.w || 1, d: o.d || 1, variant: o.variant ?? Math.floor(Math.random() * 1e6), g: 0.05, lv: 1, stock: 0.4 };
+    if (T.styled) t.style = o.style || 'japan'; if (T.floors) t.floors = o.floors || T.floors[0]; t.rot = o.rot ?? autoRot(i, j, t.w, t.d);
+    const g = ground(i, j, t.w, t.d); t.y = T.on === 'water' ? 0 : g.mean;
+    if (T.on === 'land' && type !== 'tree' && !isNet(type) && g.range > 0.05) { const p = centre(i, j, t.w, t.d); world.flatten(p.x - t.w, p.z - t.d, p.x + t.w, p.z + t.d, t.y, occupied); settle(); }
+    put(t); draw(t, o.silent); if (isNet(type)) redrawNet(i, j);
+    if (!o.silent && !isNet(type)) { t.obj.scale.setScalar(0.01); t.obj.userData.grow = 0; }
+    changed(); return null;
+  }
+  function remove(t) {
+    if (!t) return 'Nothing to remove'; const c = specOf(t.type, t.w, t.d, t.floors);
+    root.remove(t.obj); dispose(t.obj); blds.delete(t); for (let z = 0; z < t.d; z++) for (let x = 0; x < t.w; x++) { tiles[idx(t.i + x, t.j + z)] = null; world.grass.setOccupied(t.i + x, t.j + z, false); }
+    s.money += Math.round(c.cost * 0.4); s.stone += Math.round(c.stone * 0.5); s.xp = Math.max(0, s.xp - Math.round(c.cost / 60)); // no farming levels by building and removing
+    if (isNet(t.type)) redrawNet(t.i, t.j); changed(); return null;
+  }
+  function changed() { dirty = true; hooks.onChange?.(); }
+
+  // ---- levels ----
+  function gain(xp) { s.xp += xp; const l = levelOf(s.xp); while (level < l) { level++; if (!quiet) { s.money += reward(level); hooks.onLevel?.(level, Object.keys(TYPES).filter(k => TYPES[k].lvl === level)); } } }
+
+  // ---- harmony, services and homes ----
+  function harmonyAt(t) { let h = 0; const seen = new Set(); for (let z = -3; z < t.d + 3; z++) for (let x = -3; x < t.w + 3; x++) { const o = at(t.i + x, t.j + z); if (!o || o === t || seen.has(o)) continue; const reach = REACH[o.type], dx = Math.max(-x, x - t.w + 1, 0), dz = Math.max(-z, z - t.d + 1, 0); if (!reach || Math.max(dx, dz) > reach) continue; seen.add(o); h += TYPES[o.type].joy || 0; } if (t.style && t.type === 'house') h += tierOf(t.w * t.d) - 1; return h; }
+  let cap = 0, fleet = [], homes = [], shops = [], farms = [], net = { road: 0, street: 0, rail: 0 };
   function recount() {
-    cap = 0; s.jobs = 0;
-    let homes = 0, hsum = 0;
-    tiles.forEach((t, k) => {
-      if (!t) return;
-      const T = TYPES[t.type];
-      s.jobs += T.jobs || 0;
-      if (T.people) {
-        const h = Math.min(1, harmonyAt(k % N, Math.floor(k / N)) / 6);
-        cap += T.people * (0.6 + 0.4 * h);
-        homes++; hsum += h;
-      }
-    });
-    cap = Math.round(cap);
-    s.harmony = homes ? Math.round((hsum / homes) * 100) : 0;
-    s.people = Math.min(s.people, cap);
+    dirty = false; cap = 0; s.jobs = 0; homes = []; shops = []; farms = []; fleet = []; net = { road: 0, street: 0, rail: 0 }; let hs = 0; const stations = [], cover = {};
+    for (const t of blds) { const T = TYPES[t.type]; if (isNet(t.type)) net[t.type]++; t.spec = specOf(t.type, t.w, t.d, t.floors, t.lv); s.jobs += t.spec.jobs; if (T.home) homes.push(t); if (T.shop) shops.push(t); if (T.farm || T.mine || t.type === 'pier') farms.push(t); if (T.serve || t.type === 'station' || t.type === 'airport') { fleet.push(t); t.next ??= 2 + Math.random() * 6; } if (t.type === 'station') stations.push(t); if (T.serve) { const m = (cover[t.type] ??= new Set()); for (const k of spread(roadsBeside(t), isRoadK, T.serve).keys()) m.add(k); } }
+    for (const t of homes) { t.h = Math.min(1, harmonyAt(t) / 6); hs += t.h; t.roads = roadsBeside(t); t.has = {}; for (const q of ['school', 'police', 'fire', 'hospital', 'post']) t.has[q] = !!cover[q] && t.roads.some(k => cover[q].has(k)); cap += t.spec.people * (0.65 + 0.35 * t.h); }
+    cap = Math.round(cap); s.harmony = homes.length ? Math.round((hs / homes.length) * 100) : 0; s.people = Math.min(s.people, cap); traffic.planTrains(stations);
   }
-  function describe(i, j) { // for the selection card
-    const t = tiles[idx(i, j)]; if (!t) return '';
-    const T = TYPES[t.type];
-    if (T.people) { const h = Math.min(1, harmonyAt(i, j) / 6); return `Home for ${Math.round(T.people * (0.6 + 0.4 * h))} of ${T.people} · harmony ${Math.round(h * 100)}%`; }
-    if (T.farm) return `${Math.round((t.g ?? 0) * 100)}% grown · harvest gives ${T.farm} food${T.water && !nearWater(i, j) ? ' · needs water nearby' : ''}${hooks.season?.() === 3 ? ' · resting for winter' : ''}`;
-    if (T.mine) return `${T.jobs} jobs · digs about 1.6 stone an hour`;
-    if (t.type === 'spring') return 'Water flows from here and runs downhill';
-    if (T.jobs) return `${T.jobs} jobs`;
-    if (REACH[t.type]) return `Adds harmony to homes within ${REACH[t.type]} tile${REACH[t.type] > 1 ? 's' : ''}`;
-    return T.tip;
+  const served = t => Object.keys(SERVICES).filter(q => (q === 'post' ? t.has?.post && (t.mail || 0) > 0 : t.has?.[q]));
+  // What a home still needs for its next star.
+  function wish(t) { const n = served(t).length, L = t.lv || 1; if (L >= 3) return null; const [h, q] = L === 1 ? [0.3, 2] : [0.6, 4], out = []; if (t.h < h) out.push(`${Math.round(h * 100)}% harmony`); if (n < q) out.push(`${q - n} more service${q - n > 1 ? 's' : ''}`); return out; }
+  function describe(t) {
+    const T = TYPES[t.type], c = t.spec || specOf(t.type, t.w, t.d, t.floors, t.lv), size = t.w * t.d > 1 ? `${t.w} by ${t.d} · ` : ''; let name = T.name, meta = T.tip;
+    if (t.type === 'house') name = `${STYLES[t.style].name} ${TIER_NAME[tierOf(t.w * t.d)].toLowerCase()}`; else if (t.type === 'tower') name = `${STYLES[t.style].name} penthouse tower`;
+    if (T.home) { const w = wish(t), got = served(t).map(q => SERVICES[q].split(' ')[0]).join(' '); meta = `${size}${t.floors ? t.floors + ' floors · ' : ''}home for ${Math.round(c.people * (0.65 + 0.35 * (t.h || 0)))} · harmony ${Math.round((t.h || 0) * 100)}% ${got}`; meta += w === null ? '\nTop grade home' : w.length ? `\nNext star: ${w.join(' and ')}` : '\nUpgrading soon'; }
+    else if (T.shop) meta = `${size}${c.jobs} jobs · stock ${Math.round((t.stock || 0) * 100)}%\n${(t.stock || 0) < 0.25 ? 'Low stock. Vans from a depot, station or airport refill it' : 'Well stocked shops earn more'}`;
+    else if (T.farm) meta = `${Math.round((t.g ?? 0) * 100)}% grown · harvest gives ${T.farm} food${T.water && !nearWater(t.i, t.j) ? ' · needs water nearby' : ''}${hooks.season?.() === 3 ? ' · resting for winter' : ''}`;
+    else if (T.mine) meta = `${T.jobs} jobs · digs about 1.6 stone an hour`;
+    else if (t.type === 'station') { const n = traffic.trains.filter(x => x.key.split('-').includes(String(t.k))).length; meta = `${c.jobs} jobs · running cost ${T.up} an hour\n${n ? `${n} train line${n > 1 ? 's' : ''} running` : railsBeside(t).length ? 'Join this track to another station to run a train' : 'Lay railway track beside this station'}`; }
+    else if (T.serve) meta = `${c.jobs} jobs · running cost ${T.up} an hour\nServes ${t.type === 'depot' ? shops.length + ' shops' : homes.filter(h => h.has?.[t.type]).length + ' of ' + homes.length + ' homes'} along the roads`;
+    else if (t.type === 'airport') meta = `${c.jobs} jobs · running cost ${T.up} an hour\nEach landing brings visitors and goods`;
+    else if (T.floors) meta = `${size}${t.floors} floors · ${c.jobs} jobs`;
+    else if (REACH[t.type]) meta = `Adds harmony to homes within ${REACH[t.type]} tile${REACH[t.type] > 1 ? 's' : ''}`; else if (t.type === 'spring') meta = 'Water flows from here and runs downhill';
+    return { name, meta, stars: T.home ? t.lv || 1 : 0, icon: T.icon, color: T.color };
   }
 
   // ---- villagers walk the paths ----
-  const walkers = [], walkGroup = new THREE.Group(); root.add(walkGroup);
-  const r = rng(99);
-  function roadTiles() { const out = []; tiles.forEach((t, k) => t?.type === 'road' && out.push([k % N, Math.floor(k / N)])); return out; }
-  function spawn() {
-    const roads = roadTiles(); if (roads.length < 3) return;
-    const [i, j] = roads[Math.floor(Math.random() * roads.length)];
-    const nb = DIRS.map(([dx, dz]) => [i + dx, j + dz]).filter(([a, b]) => isRoad(a, b)); if (!nb.length) return;
-    const mesh = makeCar(r); walkGroup.add(mesh);
-    walkers.push({ mesh, from: [i, j], to: nb[Math.floor(Math.random() * nb.length)], t: Math.random(), speed: 0.32 + Math.random() * 0.22, side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6 });
-  }
-  function nextTile(c) {
-    const [i, j] = c.to, back = c.from;
-    let nb = DIRS.map(([dx, dz]) => [i + dx, j + dz]).filter(([a, b]) => isRoad(a, b) && !(a === back[0] && b === back[1]));
-    if (!nb.length) nb = isRoad(...back) ? [back] : [];
-    return nb.length ? nb[Math.floor(Math.random() * nb.length)] : null;
-  }
-  const A = new THREE.Vector3(), B = new THREE.Vector3(), side = new THREE.Vector3();
-  let walkT = 0;
+  const walkers = [], walkGroup = new THREE.Group(); root.add(walkGroup); const r = rng(99);
+  const traffic = createTraffic(walkGroup, world, { roadsBeside, railsBeside, isRoadK, isStreetK, isRailK, trainArrived: () => { const v = 90 + Math.min(160, s.people); s.money += v; gain(4); hooks.onTrip?.('train', v); } });
+  let roadList = [], roadT = 0, walkT = 0; const A = new THREE.Vector3(), B = new THREE.Vector3(), side = new THREE.Vector3(), rand = a => a[Math.floor(Math.random() * a.length)];
+  const nextTo = ([i, j], not) => { const a = DIRS.map(([x, z]) => [i + x, j + z]).filter(([x, z]) => isRoad(x, z)), b = not ? a.filter(([x, z]) => x !== not[0] || z !== not[1]) : a; return rand(b.length ? b : a); };
   function updateWalkers(dt) {
-    walkT += dt;
-    const want = Math.min(40, Math.floor(roadTiles().length / 2), Math.floor(s.people / 3) + 2);
-    if (walkers.length < want && Math.random() < dt * 1.5) spawn();
-    while (walkers.length > want) { const c = walkers.pop(); walkGroup.remove(c.mesh); }
+    walkT += dt; if ((roadT -= dt) < 0) { roadT = 1; roadList = []; for (const t of blds) if (isRoadK(t.k)) roadList.push([t.i, t.j]); }
+    const want = roadList.length < 3 ? 0 : Math.min(40, Math.floor(roadList.length / 2), Math.floor(s.people / 3) + 2);
+    if (walkers.length < want && Math.random() < dt * 1.5) { const f = rand(roadList), to = isRoad(...f) && nextTo(f); if (to) { const mesh = bake(makeCar(r)); walkGroup.add(mesh); walkers.push({ mesh, from: f, to, t: Math.random(), speed: 0.32 + Math.random() * 0.22, side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6 }); } }
+    const kill = k => { walkGroup.remove(walkers[k].mesh); dispose(walkers[k].mesh); walkers.splice(k, 1); }; while (walkers.length > want) kill(walkers.length - 1);
     for (let k = walkers.length - 1; k >= 0; k--) {
-      const c = walkers[k];
-      if (!isRoad(...c.from) || !isRoad(...c.to)) { walkGroup.remove(c.mesh); walkers.splice(k, 1); continue; }
-      c.t += (dt * c.speed) / TILE;
-      if (c.t >= 1) { const n = nextTile(c); if (!n) { walkGroup.remove(c.mesh); walkers.splice(k, 1); continue; } c.from = c.to; c.to = n; c.t -= 1; }
-      A.copy(tileToWorld(...c.from)); B.copy(tileToWorld(...c.to));
-      side.set(B.z - A.z, 0, -(B.x - A.x)).normalize().multiplyScalar(0.28 * c.side);
-      c.mesh.position.lerpVectors(A, B, c.t).add(side);
-      c.mesh.position.y = THREE.MathUtils.lerp(groundY(...c.from), groundY(...c.to), c.t) + 0.05 + Math.abs(Math.sin(walkT * 7 * c.speed * 3 + c.ph)) * 0.012;
-      c.mesh.rotation.y = Math.atan2(B.x - A.x, B.z - A.z);
+      const c = walkers[k]; if (!isRoad(...c.from) || !isRoad(...c.to)) { kill(k); continue; } c.t += (dt * c.speed) / TILE; if (c.t >= 1) { const n = nextTo(c.to, c.from); if (!n) { kill(k); continue; } c.from = c.to; c.to = n; c.t -= 1; }
+      A.copy(tileToWorld(...c.from)); B.copy(tileToWorld(...c.to)); side.set(B.z - A.z, 0, A.x - B.x).normalize().multiplyScalar((isStreetK(idx(...c.to)) ? 0.84 : 0.5) * c.side); const m = c.mesh; m.position.lerpVectors(A, B, c.t).add(side); m.position.y = world.heightAt(m.position.x, m.position.z) + 0.06 + Math.abs(Math.sin(walkT * 21 * c.speed + c.ph)) * 0.012; m.rotation.y = Math.atan2(B.x - A.x, B.z - A.z);
     }
   }
+  const boats = [], R = N * TILE * 0.55; for (let k = 0; k < 4; k++) { const m = bake(makeBoat(rng(500 + k))); root.add(m); boats.push({ m, a: (k / 4) * Math.PI * 2, rad: R + 6 + k * 4, sp: (0.012 + k * 0.003) * (k % 2 ? 1 : -1) }); }
+  function updateBoats(dt, time) { for (const b of boats) { b.a += b.sp * dt; b.m.position.set(Math.cos(b.a) * b.rad, Math.sin(time * 1.1 + b.a * 5) * 0.06 - 0.05, Math.sin(b.a) * b.rad * 0.9); b.m.rotation.set(Math.sin(time * 0.9 + b.a) * 0.04, Math.atan2(-Math.sin(b.a) * Math.sign(b.sp), Math.cos(b.a) * 0.9 * Math.sign(b.sp)), Math.cos(time * 0.8 + b.a) * 0.05); } }
 
-  // ---- boats drift around the island ----
-  const boats = [], R = N * TILE * 0.55;
-  for (let k = 0; k < 4; k++) { const m = makeBoat(rng(500 + k)); root.add(m); boats.push({ m, a: (k / 4) * Math.PI * 2, rad: R + 6 + k * 4, sp: (0.012 + k * 0.003) * (k % 2 ? 1 : -1) }); }
-  function updateBoats(dt, time) {
-    for (const b of boats) {
-      b.a += b.sp * dt;
-      const x = Math.cos(b.a) * b.rad, z = Math.sin(b.a) * b.rad * 0.9;
-      b.m.position.set(x, Math.sin(time * 1.1 + b.a * 5) * 0.06 - 0.05, z);
-      b.m.rotation.set(Math.sin(time * 0.9 + b.a) * 0.04, Math.atan2(-Math.sin(b.a) * Math.sign(b.sp), Math.cos(b.a) * 0.9 * Math.sign(b.sp)), Math.cos(time * 0.8 + b.a) * 0.05);
+  // ---- vans, patrols and commuters ----
+  const reachable = (t, list) => { const m = new Set(spread(roadsBeside(t), isRoadK, TYPES[t.type].serve || 80).keys()); return list.filter(h => (h.roads || roadsBeside(h)).some(k => m.has(k))); };
+  const KIND = { post: 'post', depot: 'van', station: 'van', airport: 'van', police: 'police', fire: 'fire', hospital: 'ambulance', school: 'bus' };
+  let carT = 3;
+  function dispatch(dt) {
+    for (const t of fleet) {
+      t.next -= dt; if (t.next > 0) continue; const goods = KIND[t.type] === 'van'; t.next = t.type === 'post' ? 4 + Math.random() * 3 : goods ? 5 + Math.random() * 4 : 14 + Math.random() * 16;
+      if (goods) { const l = reachable(t, shops).sort((a, b) => (a.stock || 0) - (b.stock || 0)); if (l[0] && (l[0].stock || 0) < 0.8) { const to = l[0]; to.stock = Math.min(1, (to.stock || 0) + 0.1); traffic.send('van', t, to, () => { to.stock = 1; s.money += 25; gain(2); hooks.onTrip?.('goods', 25); }); } }
+      else if (t.type === 'post') { const l = reachable(t, homes).sort((a, b) => (a.mail || 0) - (b.mail || 0)); if (l[0] && (l[0].mail || 0) < 30) { const to = l[0]; to.mail = Math.max(to.mail || 0, 0.5); traffic.send('post', t, to, () => { to.mail = 48; gain(1); }); } }
+      else { const l = reachable(t, homes); if (l.length) traffic.send(KIND[t.type], t, rand(l)); }
     }
+    if ((carT -= dt) < 0) { carT = 1.6 + Math.random() * 2; const own = traffic.vehicles.filter(v => v.kind === 'car').length, work = [...shops, ...fleet]; if (net.street > 3 && homes.length && work.length && own < Math.min(26, net.street / 4, s.people / 6)) traffic.send('car', rand(homes), rand(work)); }
   }
 
-  // ---- milestones ----
-  const opened = new Set(Object.keys(TYPES).filter(k => TYPES[k].unlock && s.best >= TYPES[k].unlock));
-  function checkUnlocks() {
-    for (const k of Object.keys(TYPES)) if (TYPES[k].unlock && s.best >= TYPES[k].unlock && !opened.has(k)) { opened.add(k); hooks.onUnlock?.(k); }
-  }
-
-  const wetCache = new Map(); let wetT = 0;
-  function nearWaterCache(k) { if (!wetCache.has(k)) wetCache.set(k, nearWater(k % N, Math.floor(k / N))); return wetCache.get(k); }
-  let money_t = 0;
+  const wet = new Map(); let wetT = 0, hourT = 0, upT = 0;
+  const watered = t => { if (!wet.has(t.k)) wet.set(t.k, nearWater(t.i, t.j)); return wet.get(t.k); };
   function update(dt, gameMinutes, time) {
-    wetT += dt; if (wetT > 3) { wetT = 0; wetCache.clear(); }
-    for (const t of tiles) {
-      if (!t?.obj) continue;
-      const u = t.obj.userData;
-      if (u.grow !== undefined) {
-        const g = (u.grow += dt * 2.4);
-        t.obj.scale.setScalar(g < 1 ? 1 - Math.pow(1 - g, 3) + Math.sin(g * Math.PI) * 0.08 : 1);
-        if (g >= 1) { t.obj.scale.setScalar(1); delete u.grow; }
-      }
-      if (u.sakura) { const gv = u.sakura.userData.grow; if (gv.value < 1) gv.value = Math.min(1, gv.value + dt * 0.16); }
-      if (u.tick) u.tick(dt);
+    if (dirty) recount(); if ((wetT += dt) > 3) { wetT = 0; wet.clear(); }
+    const gh = gameMinutes / 60, sp = Math.min(4, gameMinutes ? Math.max(1, gameMinutes / Math.max(dt, 1e-3)) : 0), mdt = Math.min(dt, 0.1) * sp;
+    for (const t of blds) {
+      const u = t.obj.userData; if (u.grow !== undefined) { const g = (u.grow += dt * 2.4); t.obj.scale.setScalar(g < 1 ? 1 - Math.pow(1 - g, 3) + Math.sin(g * Math.PI) * 0.08 : 1); if (g >= 1) { t.obj.scale.setScalar(1); delete u.grow; } }
+      if (u.sakura) { const v = u.sakura.userData.grow; if (v.value < 1) v.value = Math.min(1, v.value + dt * 0.16); }
+      if (u.tick) u.tick(t.type === 'airport' ? mdt : dt, () => { const v = 260 + Math.min(500, s.people * 1.5); s.money += v; s.food += 40; gain(8); for (const q of shops) q.stock = Math.min(1, (q.stock || 0) + 0.15); hooks.onTrip?.('plane', Math.round(v)); });
     }
-    s.hour += gameMinutes / 60;
-    if (s.hour >= 24) { s.hour -= 24; s.day++; }
-    // farms grow, mines dig, people eat
-    const gh = gameMinutes / 60, employed = Math.min(s.people, s.jobs), work = s.jobs ? employed / s.jobs : 0;
-    const seasonF = [1, 1.15, 0.9, 0][hooks.season?.() ?? 0];
-    tiles.forEach((t, k) => {
-      if (!t) return;
-      const T = TYPES[t.type];
-      if (T.farm) {
-        const wet = !T.water || nearWaterCache(k);
-        const before = t.g ?? 0;
-        t.g = Math.min(1, before + gh / 30 * work * seasonF * (wet ? 1 : 0));
-        if (t.g >= 1) { s.food += T.farm; t.g = 0; hooks.onHarvest?.(k % N, Math.floor(k / N), T.farm); }
-        if (Math.abs((t.g ?? 0) - (t.shown ?? -1)) > 0.04 || t.g === 0) { t.shown = t.g; t.obj?.userData.crops?.userData.setGrowth(t.g); }
-      } else if (T.mine) s.stone += gh * 1.6 * work;
-      else if (t.type === 'pier') s.food += gh * 0.35;
-    });
+    s.hour += gh; if (s.hour >= 24) { s.hour -= 24; s.day++; }
+    const employed = Math.min(s.people, s.jobs), work = s.jobs ? employed / s.jobs : 0, seasonF = [1, 1.15, 0.9, 0][hooks.season?.() ?? 0];
+    for (const t of farms) { const T = TYPES[t.type]; if (T.farm) { t.g = Math.min(1, (t.g ?? 0) + (gh / 30) * work * seasonF * (!T.water || watered(t) ? 1 : 0)); if (t.g >= 1) { s.food += T.farm; t.g = 0; gain(2); hooks.onHarvest?.(t, T.farm); } if (Math.abs(t.g - (t.shown ?? -1)) > 0.04) { t.shown = t.g; t.obj.userData.crops?.userData.setGrowth(t.g); } } else if (T.mine) s.stone += gh * 1.6 * work; else s.food += gh * 0.35; }
+    for (const t of shops) t.stock = Math.max(0, (t.stock || 0) - gh * 0.03); for (const t of homes) if (t.mail > 0) t.mail -= gh;
     s.food -= s.people * 0.03 * gh;
+    if (s.food < s.people * 0.25 && s.money > 400 && fleet.some(t => t.type === 'depot' || t.type === 'station')) { const b = Math.min(20, s.people * 0.06 * gh); s.food += b; s.money -= b * 5; } // the depot buys food in
     if (s.food <= 0) { s.food = 0; if (!s.hungry) { s.hungry = true; hooks.onHungry?.(); } } else if (s.food > 5) s.hungry = false;
-    if (s.hungry) s.people = Math.max(0, s.people - gameMinutes * 0.02);
-    else if (s.people < cap) s.people = Math.min(cap, s.people + gameMinutes * (0.06 + s.harmony * 0.0012) * Math.max(1, cap / 40));
-    if (s.people > s.best) { s.best = Math.floor(s.people); checkUnlocks(); }
-    money_t += gameMinutes;
-    if (money_t >= 60) { money_t -= 60; s.money += Math.round(Math.min(s.people, s.jobs) * 5 + s.people * 1.2 * (1 + s.harmony / 100) - roadTiles().length * 0.3); }
-    updateWalkers(Math.min(dt, 0.1) * Math.min(4, Math.max(1, gameMinutes / Math.max(dt, 1e-3) / 60)));
-    updateBoats(dt, time);
+    if (s.hungry) s.people = Math.max(0, s.people - gameMinutes * 0.02); else if (s.people < cap) s.people = Math.min(cap, s.people + gameMinutes * (0.06 + s.harmony * 0.0012) * Math.max(1, cap / 40));
+    const top = Math.floor(s.people); if (top > s.best) { gain((top - s.best) * 3); s.best = top; }
+    // taxes and wages once an hour, minus what roads and services cost to run
+    if ((hourT += gameMinutes) >= 60) { hourT -= 60; const stock = shops.length ? shops.reduce((a, t) => a + (0.7 + 0.8 * (t.stock || 0)), 0) / shops.length : 1, full = cap ? s.people / cap : 0; let tax = 0; for (const t of homes) tax += t.spec.people * (0.65 + 0.35 * t.h) * full * t.spec.tax * (1 + 0.25 * (t.lv - 1)); let up = net.road * 0.3 + net.street * 0.6 + net.rail * 0.5; for (const t of blds) up += TYPES[t.type].up || 0; s.income = Math.round(employed * 5 * stock + tax * 1.2 * (1 + s.harmony / 100) - up); s.money += s.income; }
+    // homes that are well served earn a star: more people, more tax, a nicer garden
+    if ((upT += gh) > 0.5) { for (const t of homes) if ((t.lv || 1) < 3 && !wish(t).length) { t.joy = (t.joy || 0) + upT; if (t.joy > 6) { t.joy = 0; t.lv = (t.lv || 1) + 1; draw(t); dirty = true; gain(12); hooks.onUpgrade?.(t); break; } } else t.joy = 0; upT = 0; }
+    dispatch(mdt); traffic.update(mdt); updateWalkers(mdt); updateBoats(dt, time);
   }
 
-  function serialize() {
-    const list = []; tiles.forEach((t, k) => t && list.push([k, t.type, t.variant, t.g !== undefined ? Math.round(t.g * 100) / 100 : undefined]));
-    return { v: 3, n: N, money: Math.round(s.money), people: Math.round(s.people), best: s.best, food: Math.round(s.food), stone: Math.round(s.stone), hour: s.hour, day: s.day, tiles: list };
-  }
+  function serialize() { const list = []; for (const t of blds) list.push([t.k, t.type, t.variant, Math.round((t.g ?? 0) * 100) / 100, t.w, t.d, t.rot, t.style || 0, t.floors || 0, t.lv || 1, Math.round((t.stock || 0) * 100) / 100, t.rail ? 1 : 0, Math.round(t.y * 1000) / 1000]); return { v: 4, n: N, money: Math.round(s.money), people: Math.round(s.people), best: s.best, food: Math.round(s.food), stone: Math.round(s.stone), xp: Math.round(s.xp), hour: s.hour, day: s.day, tiles: list }; }
   function load(data) {
-    if (!data) return;
-    data.tiles.forEach(([k, type, variant, g]) => { if (TYPES[type] && !TYPES[type].locked) tiles[k] = { type, variant, g: g ?? 0.1 }; });
-    tiles.forEach((t, k) => t && draw(k % N, Math.floor(k / N), true));
+    for (const [k, type, variant, g, w, d, rot, style, floors, lv, stock, rail, y] of data.tiles) { if (!TYPES[type] || TYPES[type].locked || tiles[k]) continue; const i = k % N, j = (k / N) | 0; put({ type, i, j, variant, g: g ?? 0.1, w: w || 1, d: d || 1, rot, style: style || (TYPES[type].styled ? 'japan' : undefined), floors: floors || undefined, lv: lv || 1, stock: stock ?? 0.4, rail: !!rail, y }); }
+    for (const t of blds) { t.rot ??= autoRot(t.i, t.j, t.w, t.d); t.y ??= TYPES[t.type].on === 'water' ? 0 : ground(t.i, t.j, t.w, t.d).mean; draw(t, true); }
+    if (data.xp === undefined) { let x = (data.best || 0) * 3; for (const t of blds) x += Math.round(specOf(t.type, t.w, t.d, t.floors).cost / 60); s.xp = x; } // saves from before levels
     recount(); s.people = Math.min(cap, data.people ?? 0);
   }
-  // A small starter village so a new island never feels empty.
+  // A first few homes from around the world, so a new island never feels empty.
   function starter() {
     const c = Math.floor(N / 2); let best = null;
-    for (let d = 0; d < 12 && !best; d++) for (let dj = -d; dj <= d && !best; dj++) for (let di = -d; di <= d; di++) {
-      const i = c + di, j = c + dj; let ok = true;
-      for (let a = -3; a <= 3 && ok; a++) for (let b = -2; b <= 2; b++) if (world.kinds[idx(i + a, j + b)] !== 'land') { ok = false; break; }
-      if (ok) { best = [i, j]; break; }
-    }
-    if (!best) return;
-    const [i, j] = best, o = { free: true, silent: true };
-    for (let a = -3; a <= 3; a++) place('road', i + a, j, { ...o, variant: a + 9 });
-    place('road', i, j + 1, { ...o, variant: 3 }); place('road', i, j + 2, { ...o, variant: 4 });
-    [[-2, -1], [1, -1], [2, -1], [-2, 1], [2, 1]].forEach(([a, b], n) => place('house', i + a, j + b, { ...o, variant: 100 + n }));
-    place('shop', i + 1, j + 1, { ...o, variant: 7 });
-    place('park', i - 1, j + 1, { ...o, variant: 3 });
-    place('torii', i, j + 3, { ...o, variant: 1 });
-    place('farm', i - 3, j - 1, { ...o, variant: 5 }); place('farm', i - 3, j + 1, { ...o, variant: 6 });
-    [[-1, -1], [0, -1], [3, -1], [-3, 1], [3, 1], [-1, 2]].forEach(([a, b], n) => place('tree', i + a, j + b, { ...o, variant: n }));
-    s.people = 10;
+    for (let q = 0; q < 14 && !best; q++) for (let z = -q; z <= q && !best; z++) for (let x = -q; x <= q; x++) if (kindAt(c + x, c + z) === 'land' && ground(c + x - 4, c + z - 3, 9, 7).range < 0.12) { best = [c + x, c + z]; break; }
+    if (!best) return; const [i, j] = best, P = (t, a, b, o) => place(t, i + a, j + b, { free: true, silent: true, ...o });
+    for (let a = -3; a <= 3; a++) P('road', a, 0, { variant: a + 9 }); P('road', 0, 1, { variant: 3 }); P('road', 0, 2, { variant: 4 });
+    P('house', -2, -1, { variant: 100, style: 'japan' }); P('house', 1, -1, { variant: 101, style: 'us' }); P('house', 2, -1, { variant: 102, style: 'india' }); P('house', -2, 1, { variant: 103, style: 'japan' }); P('house', 2, 1, { variant: 104, style: 'europe' });
+    P('shop', 1, 1, { variant: 7 }); P('park', -1, 1, { variant: 3 }); P('torii', 0, 3, { variant: 1 }); P('farm', -3, -1, { variant: 5 }); P('farm', -3, 1, { variant: 6 }); [[-1, -1], [0, -1], [3, -1], [3, 1], [-1, 2]].forEach(([a, b], n) => P('tree', a, b, { variant: n })); s.people = 10; s.best = Math.max(s.best, 10);
   }
 
-  function treeList() {
-    const out = [];
-    tiles.forEach((t, k) => { if (t?.type === 'tree' && t.obj) { const p = t.obj.position; out.push({ x: p.x, y: p.y, z: p.z, h: (t.obj.userData.sakura?.userData.top ?? 2) * 0.95 }); } });
-    return out;
-  }
-
-  if (saved?.tiles) load(saved); else starter();
-  recount();
-  return { s, tiles, root, check, place, update, serialize, get cap() { return cap; }, carGroup: walkGroup, faceAngle, links, groundY, unlocked, describe, treeList, harmonyAt, lanterns, springList, nearWater,
-    setFlow(f) { flow = f; },
-    locked: (i, j) => inside(i, j) && !!tiles[idx(i, j)],
-    terrainChanged(list) { for (const [i, j] of list) { const t = tiles[idx(i, j)]; if (t?.obj) { t.obj.position.y = groundY(i, j); } } wetCache.clear(); },
+  if (saved?.tiles) load(saved); else starter(); level = levelOf(s.xp); recount(); quiet = false;
+  return {
+    s, tiles, blds, root, check, place, remove, update, serialize, carGroup: walkGroup, traffic, groundY, unlocked, describe, nearWater, autoRot, centre, isRoad, isRail, gain, recount, roadsBeside, reachable, served, wish, ground,
+    get cap() { return cap; }, get level() { return level; }, get homes() { return homes; }, get shops() { return shops; }, FACE,
+    treeList() { const o = []; for (const t of blds) if (t.type === 'tree') { const p = t.obj.position; o.push({ x: p.x, y: p.y, z: p.z, h: (t.obj.userData.sakura?.userData.top ?? 2) * 0.95 }); } return o; },
+    lanterns() { const o = [], v = new THREE.Vector3(); for (const t of blds) t.obj.traverse(q => { if (q.userData.light !== undefined) { q.getWorldPosition(v); o.push(v.clone().setY(v.y + q.userData.light * 0.9)); } }); return o; },
+    springList() { const o = []; for (const t of blds) if (t.type === 'spring') o.push(tileToWorld(t.i, t.j)); return o; },
+    setFlow(f) { flow = f; }, locked: occupied, settle() { settle(); wet.clear(); },
   };
 }

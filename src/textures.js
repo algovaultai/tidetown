@@ -50,7 +50,7 @@ function bake(S, fn, normalStrength = 2) {
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-const hex = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+const hex = h => { const c = new THREE.Color(h).convertLinearToSRGB(); return [c.r, c.g, c.b]; }; // the maps are stored as sRGB
 const lerp3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 
 const cache = {};
@@ -76,7 +76,7 @@ const MAKERS = {
   // Vermilion lacquered wood for temple pillars and torii.
   lacquer() {
     const n = tileNoise(13), a = hex('#b8321f'), b = hex('#d9472a');
-    return bake(128, (u, v) => { const w = n(u * 6, v * 2, 4, 4); const c = lerp3(a, b, w); return [w * 0.15, ...c, 0.32 + w * 0.15]; }, 1);
+    return bake(128, (u, v) => { const w = n(u * 6, v * 2, 2, 4); const c = lerp3(a, b, w); return [w * 0.15, ...c, 0.32 + w * 0.15]; }, 1);
   },
   // Lime plaster walls, slightly uneven, with faint stains near the bottom.
   plaster() {
@@ -97,10 +97,10 @@ const MAKERS = {
   },
   // Stone path: flagstones with moss in the joints, and shallow puddles that stay wet and glossy.
   stone() {
-    const n = tileNoise(16), cell = cells(31, 22), a = hex('#a29e94'), b = hex('#cdc8bb'), moss = hex('#4d6b35'), wet = hex('#5c5a55');
+    const n = tileNoise(16), cell = cells(31, 22), a = hex('#807c73'), b = hex('#a8a396'), moss = hex('#4d6b35'), wet = hex('#5c5a55');
     return bake(256, (u, v) => {
       const [d1, d2, id] = cell(u, v), gap = smooth(0.0, 0.045, d2 - d1);
-      const w = n(u * 6, v * 6, 8, 5), pud = smooth(0.58, 0.68, n(u * 3 + 5, v * 3 + 2, 4, 4));
+      const w = n(u * 8, v * 8, 8, 5), pud = smooth(0.58, 0.68, n(u * 4 + 5, v * 4 + 2, 4, 4));
       let c = lerp3(a, b, id * 0.6 + w * 0.4);
       c = lerp3(moss, c, gap);
       c = lerp3(c, wet, pud * gap * 0.55);
@@ -130,17 +130,80 @@ const MAKERS = {
   // Cherry bark: horizontal lenticels on dark reddish brown.
   bark() {
     const n = tileNoise(20), a = hex('#3a2621'), b = hex('#6b4a40');
-    return bake(128, (u, v) => { const len = smooth(0.62, 0.7, n(u * 2, v * 24, 4, 2)); const w = n(u * 8, v * 8, 8, 4); const c = lerp3(lerp3(a, b, w), [0.62, 0.55, 0.5], len * 0.6); return [w * 0.5 - len * 0.3, ...c, 0.85]; }, 3);
+    return bake(128, (u, v) => { const len = smooth(0.62, 0.7, n(u * 2, v * 24, 2, 2)); const w = n(u * 8, v * 8, 8, 4); const c = lerp3(lerp3(a, b, w), [0.62, 0.55, 0.5], len * 0.6); return [w * 0.5 - len * 0.3, ...c, 0.85]; }, 3);
   },
   // Tilled soil in furrows for fields.
   soil() {
     const n = tileNoise(22), a = hex('#6a4e34'), b = hex('#a07a52');
     return bake(256, (u, v) => { const row = Math.sin(v * 2 * Math.PI * 7) * 0.5 + 0.5, w = n(u * 16, v * 16, 16, 4); const c = lerp3(a, b, row * 0.55 + w * 0.45); return [row * 0.8 + w * 0.3, ...c, 0.95 - (1 - row) * 0.1]; }, 4);
   },
+  // Brick in running bond with recessed mortar; each brick has its own shade.
+  brick() {
+    const n = tileNoise(41), r = rng(41), id = Array.from({ length: 256 }, () => r()), a = hex('#8a3f2c'), b = hex('#b9674a'), mortar = hex('#cbbfae');
+    return bake(256, (u, v) => {
+      const row = Math.floor(v * 16), x = u * 8 + (row % 2) * 0.5, c0 = ((Math.floor(x) % 8) + 8) % 8, fx = x - Math.floor(x), fy = v * 16 - row;
+      const e = smooth(0, 0.07, fx) * smooth(1, 0.93, fx) * smooth(0, 0.14, fy) * smooth(1, 0.86, fy), w = n(u * 16, v * 16, 16, 4);
+      return [e * 0.7 + w * 0.2, ...lerp3(mortar, lerp3(a, b, id[row * 8 + c0] * 0.7 + w * 0.4), e), 0.82 + w * 0.12];
+    }, 3);
+  },
+  // Painted clapboard siding: overlapping boards that throw a thin shadow line. Tinted by the material color.
+  siding() {
+    const n = tileNoise(42);
+    return bake(256, (u, v) => { const f = v * 10 % 1, lip = smooth(0, 0.1, f), g = n(u * 4, v * 40, 4, 3), k = (0.62 + 0.38 * lip) * (0.93 + g * 0.09); return [lip * 0.4 + f * 0.5 + g * 0.06, k, k, k, 0.6 + g * 0.15]; }, 3);
+  },
+  // Asphalt shingles: staggered tabs with mixed tones.
+  shingle() {
+    const n = tileNoise(43), r = rng(43), id = Array.from({ length: 256 }, () => r());
+    return bake(256, (u, v) => {
+      const row = Math.floor(v * 12), x = u * 10 + (row % 2) * 0.5, c0 = ((Math.floor(x) % 10) + 10) % 10, fx = x - Math.floor(x), fy = v * 12 - row;
+      const e = smooth(0, 0.05, fx) * smooth(1, 0.95, fx) * smooth(0, 0.12, fy), w = n(u * 32, v * 32, 32, 2), k = (0.5 + id[row * 10 + c0] * 0.35 + w * 0.2) * (0.55 + 0.45 * e);
+      return [e * (0.4 + fy * 0.5) + w * 0.12, k, k, k, 0.9];
+    }, 3);
+  },
+  // Terracotta barrel tiles.
+  terracotta() {
+    const n = tileNoise(44), a = hex('#a5482a'), b = hex('#d98a58');
+    return bake(256, (u, v) => {
+      const cu = u * 10 % 1, cv = v * 8 % 1, id = n(Math.floor(u * 10) * 1.7 + 0.5, Math.floor(v * 8) * 1.3 + 0.5, 16, 1);
+      const barrel = Math.sqrt(Math.max(0, 1 - Math.pow(cu * 2 - 1, 2))), lap = smooth(0, 0.14, cv), w = n(u * 16, v * 16, 16, 3), k = 0.45 + barrel * 0.35 + lap * 0.2;
+      const c = lerp3(a, b, id * 0.7 + w * 0.35);
+      return [barrel * 0.7 * (0.7 + 0.3 * lap) + lap * 0.25, c[0] * k * 1.15, c[1] * k * 1.15, c[2] * k * 1.15, 0.78];
+    }, 4);
+  },
+  // Cut stone blocks for castles, banks and town halls.
+  ashlar() {
+    const n = tileNoise(45), r = rng(45), id = Array.from({ length: 64 }, () => r()), a = hex('#b3a68d'), b = hex('#d9cdb4'), joint = hex('#7d7362');
+    return bake(256, (u, v) => {
+      const row = Math.floor(v * 8), x = u * 4 + (row % 2) * 0.5, c0 = ((Math.floor(x) % 4) + 4) % 4, fx = x - Math.floor(x), fy = v * 8 - row;
+      const e = smooth(0, 0.035, fx) * smooth(1, 0.965, fx) * smooth(0, 0.07, fy) * smooth(1, 0.93, fy), w = n(u * 16, v * 16, 16, 5);
+      return [e * 0.6 + w * 0.3, ...lerp3(joint, lerp3(a, b, id[row * 4 + c0] * 0.6 + w * 0.5), e), 0.85];
+    }, 3);
+  },
+  // Trowelled render, tinted by the material color.
+  stucco() {
+    const n = tileNoise(46);
+    return bake(256, (u, v) => { const w = n(u * 16, v * 16, 16, 5), s = n(u * 4, v * 4, 4, 3), k = 0.84 + w * 0.14 - smooth(0.6, 0.8, s) * 0.06; return [w * 0.6, k, k, k * 0.99, 0.92]; }, 2);
+  },
+  // Board-marked concrete with panel joints and tie holes.
+  concrete() {
+    const n = tileNoise(47);
+    return bake(256, (u, v) => {
+      const fx = u * 2 % 1, fy = v * 2 % 1, j = smooth(0, 0.015, fx) * smooth(0, 0.015, fy), h = Math.hypot(Math.min(fx, 1 - fx) - 0.15, Math.min(fy, 1 - fy) - 0.15) < 0.018 ? 0 : 1, w = n(u * 8, v * 16, 8, 5);
+      const k = (0.62 + w * 0.2) * (0.6 + 0.4 * j) * (0.65 + 0.35 * h); return [j * 0.4 + h * 0.3 + w * 0.12, k, k * 0.99, k * 0.96, 0.8];
+    }, 2);
+  },
+  // Street asphalt: coarse grain, faint cracks and worn patches.
+  asphalt() {
+    const n = tileNoise(48), cell = cells(49, 9);
+    return bake(256, (u, v) => {
+      const g = n(u * 64, v * 64, 64, 2), p = n(u * 4, v * 4, 4, 3), [d1, d2] = cell(u, v), crack = 0.75 + 0.25 * smooth(0.001, 0.005, d2 - d1);
+      const k = (0.27 + g * 0.12 + p * 0.05) * crack; return [g * 0.5 * crack, k, k, k * 1.02, 0.9 - smooth(0.6, 0.75, p) * 0.35];
+    }, 0.5);
+  },
   // Moss for gardens.
   moss() {
     const n = tileNoise(21), a = hex('#3f6a2c'), b = hex('#7aa04a');
-    return bake(128, (u, v) => { const w = n(u * 10, v * 10, 16, 5); const c = lerp3(a, b, w); return [w, ...c, 1]; }, 4);
+    return bake(128, (u, v) => { const w = n(u * 16, v * 16, 16, 5); const c = lerp3(a, b, w); return [w, ...c, 1]; }, 4);
   },
 };
 

@@ -89,7 +89,7 @@ export function createGrass(scene, heightTex) {
   const w = 0.5;
   blade.setAttribute('position', new THREE.Float32BufferAttribute([-w, 0, 0, w, 0, 0, -w * 0.62, 0.5, 0, w * 0.62, 0.5, 0, 0, 1, 0], 3));
   blade.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
-  const base = new THREE.Color('#6e9e3c'), tip = new THREE.Color('#d6ec9a');
+  const base = new THREE.Color('#567f30'), tip = new THREE.Color('#9dbb62');
   const cols = []; for (const y of [0, 0, 0.5, 0.5, 1]) { const c = base.clone().lerp(tip, y); cols.push(c.r, c.g, c.b); }
   blade.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
 

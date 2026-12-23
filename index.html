@@ -16,9 +16,10 @@
   <div id="loader"><div class="loader-mark">Tidetown</div><div class="loader-bar"><span></span></div></div>
 
   <header id="hud">
+    <button id="btn-level" title="Town level"><b id="lv">1</b><span><i id="lvbar"></i></span></button>
     <div class="brand" id="brand">Tidetown</div>
     <div class="stats">
-      <div class="stat"><span class="k">Coins</span><span class="v" id="money">0</span></div>
+      <div class="stat"><span class="k">Coins <em id="income"></em></span><span class="v" id="money">0</span></div>
       <div class="stat"><span class="k">People</span><span class="v" id="pop">0</span></div>
       <div class="stat"><span class="k">Food</span><span class="v" id="food">0</span></div>
       <div class="stat"><span class="k">Stone</span><span class="v" id="stone">0</span></div>
@@ -37,6 +38,16 @@
     <div id="cats"></div>
     <nav id="toolbar"></nav>
   </div>
+  <div id="opts">
+    <div id="opt-styles"></div>
+    <label id="opt-floors-row">Floors <span id="opt-floors-v">10</span><input id="opt-floors" type="range" min="4" max="24" step="1" value="10" /></label>
+    <div class="opt-foot"><span id="opt-size"></span><button class="btn small" id="opt-turn" title="Turn (T)">Faces the road</button></div>
+  </div>
+  <div id="levelup" role="status"></div>
+  <div id="levels" class="sheet hidden"><div class="sheet-card wide">
+    <h2 id="lv-title"></h2><p class="muted" id="lv-left"></p><div class="lv-big"><i id="lv-big"></i></div><div id="lv-list"></div>
+    <div class="row"><button class="btn" id="btn-levels-close">Back to my island</button></div>
+  </div></div>
   <div id="brush">
     <label>Brush <span id="brush-size-v">3.0</span><input id="brush-size" type="range" min="1" max="10" step="0.5" value="3" /></label>
     <label>Strength<input id="brush-strength" type="range" min="0.2" max="2.5" step="0.1" value="1" /></label>
@@ -55,7 +66,7 @@
   <div id="menu" class="sheet hidden">
     <div class="sheet-card">
       <h2>Tidetown</h2>
-      <p class="muted">Grow a calm sakura village. Paths connect homes to tea houses and markets. Fields and paddies feed people, mines give stone, and gardens, ponds and temples bring harmony.</p>
+      <p class="muted">Grow your island town. Pick a region, then drag on the land to build anything from a cottage to a mansion. Roads connect homes to schools, hospitals, post and deliveries. Homes with harmony and good services earn stars.</p>
       <h3>Save slots</h3>
       <div id="slots"></div>
       <h3>Cloud save</h3>
@@ -82,7 +93,7 @@
       <label class="set">Camera speed<input id="set-camspeed" type="range" min="0.4" max="2" step="0.1" /></label>
       <label class="set check"><input id="set-invert" type="checkbox" /> Invert zoom</label>
       <label class="set check"><input id="set-edge" type="checkbox" /> Move the camera at screen edges</label>
-      <p class="tiny">When a build tool is on, left click builds, right drag turns (or pans in Classic), middle drag pans. Keys: WASD or arrows move, Q and E turn, R and F zoom, space pauses, Esc puts tools away.</p>
+      <p class="tiny">When a build tool is on, left click builds, right drag turns (or pans in Classic), middle drag pans. Keys: WASD or arrows move, Q and E turn, R and F zoom, T turns a building, space pauses, Esc puts tools away.</p>
       <h3>Graphics</h3>
       <label class="set">Quality
         <select id="set-quality"><option value="high">High: soft shadows, AO, god rays</option><option value="balanced">Balanced</option><option value="low">Low: for older phones</option></select></label>

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { TILE } from './world.js';
-import { makeBuilding, makeRoad } from './buildings.js';
+import { dispose } from './arch.js';
 
 const COLORS = { ok: new THREE.Color('#6dffb0'), bad: new THREE.Color('#ff5d52'), remove: new THREE.Color('#ff8a4c'), select: new THREE.Color('#7fd8ff'), hover: new THREE.Color('#ffffff') };
 
@@ -72,6 +72,7 @@ function holoMaterial(color, time) {
   });
 }
 
+const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1), q1 = new THREE.Quaternion(), p1 = new THREE.Vector3();
 export function createHighlighter(scene, camera, composer, hide) {
   const time = { value: 0 };
   const size = new THREE.Vector2(innerWidth, innerHeight);
@@ -114,21 +115,22 @@ export function createHighlighter(scene, camera, composer, hide) {
 
   // hologram previews, built once per tool
   const holo = { ok: holoMaterial(COLORS.ok, time), bad: holoMaterial(COLORS.bad, time), remove: holoMaterial(COLORS.remove, time) };
-  const previews = {}; let preview = null, overlay = null;
+  const cache = new Map(); let preview = null, overlay = null;
   function skin(obj, mat) {
     obj.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = o.receiveShadow = false; o.renderOrder = 8; } });
     return obj;
   }
-  function previewFor(type) {
-    if (!previews[type]) {
-      const o = type === 'road' ? makeRoad([false, false, false, false], 0) : makeBuilding(type, 4242);
-      skin(o, holo.ok); o.visible = false; scene.add(o); previews[type] = o;
+  // holograms are built once per type, size and style; only the latest few are kept
+  function previewFor(key, make) {
+    if (!cache.has(key)) {
+      const o = skin(make(), holo.ok); o.visible = false; scene.add(o); cache.set(key, o);
+      if (cache.size > 14) { const [k, old] = cache.entries().next().value; cache.delete(k); scene.remove(old); dispose(old); }
     }
-    return previews[type];
+    return cache.get(key);
   }
 
   const ripples = [];
-  function ripple(pos, color) {
+  function ripple(pos, color, size = 1) {
     const m = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: color.clone() }, uT: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -137,12 +139,13 @@ export function createHighlighter(scene, camera, composer, hide) {
           gl_FragColor = vec4(uColor, ring * (1.0 - uT) * 0.9); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 3, TILE * 3).rotateX(-Math.PI / 2), m);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(TILE * (size + 2), TILE * (size + 2)).rotateX(-Math.PI / 2), m);
     mesh.position.copy(pos).setY(pos.y + 0.06); mesh.renderOrder = 9;
     scene.add(mesh); ripples.push(mesh);
   }
 
-  function showMarker(g, pos, color, strength = 1) {
+  function showMarker(g, pos, color, strength = 1, w = 1, d = 1) {
+    g.scale.set(w, 1, d);
     if (!g.visible) { g.position.copy(pos); g.userData.alpha = 0; }
     g.visible = true; g.userData.target.copy(pos); g.userData.goal = strength;
     g.userData.plate.uniforms.uColor.value.copy(color); g.userData.beam.uniforms.uColor.value.copy(color);
@@ -161,24 +164,21 @@ export function createHighlighter(scene, camera, composer, hide) {
     colors: COLORS,
 
     // Building tools: marker + hologram of the building, green if it fits, red if not.
-    build({ type, pos, ok, rotY }) {
+    build({ key, make, pos, ok, rotY, w = 1, d = 1 }) {
       clearPreview();
       const c = ok ? COLORS.ok : COLORS.bad;
-      showMarker(cursor, pos, c, 1);
-      if (type && type !== 'bulldoze') {
-        preview = previewFor(type);
-        skin(preview, ok ? holo.ok : holo.bad);
-        preview.visible = true; preview.position.copy(pos); preview.rotation.y = rotY || 0;
-        preview.position.y += 0.02;
-        cursorOutline.selectedObjects = [preview];
-        cursorOutline.visibleEdgeColor.copy(c); cursorOutline.hiddenEdgeColor.copy(c).multiplyScalar(0.25);
-        cursorOutline.enabled = true;
-      }
+      showMarker(cursor, pos, c, 1, w, d);
+      if (!make) { cursorOutline.enabled = false; return; }
+      preview = skin(previewFor(key, make), ok ? holo.ok : holo.bad);
+      preview.visible = true; preview.position.copy(pos); preview.rotation.y = rotY || 0; preview.position.y += 0.02;
+      cursorOutline.selectedObjects = [preview];
+      cursorOutline.visibleEdgeColor.copy(c); cursorOutline.hiddenEdgeColor.copy(c).multiplyScalar(0.25);
+      cursorOutline.enabled = true;
     },
     // Remove tool: the building under the cursor glows orange-red.
-    remove({ pos, obj }) {
+    remove({ pos, obj, w = 1, d = 1 }) {
       clearPreview();
-      showMarker(cursor, pos, obj ? COLORS.remove : COLORS.bad, obj ? 1 : 0.6);
+      showMarker(cursor, pos, obj ? COLORS.remove : COLORS.bad, obj ? 1 : 0.6, w, d);
       if (obj) {
         overlay = skin(obj.clone(true), holo.remove); overlay.scale.multiplyScalar(1.015); scene.add(overlay);
         cursorOutline.selectedObjects = [obj];
@@ -197,14 +197,14 @@ export function createHighlighter(scene, camera, composer, hide) {
     line(list) {
       const m = new THREE.Matrix4();
       lineMesh.count = Math.min(200, list.length);
-      for (let k = 0; k < lineMesh.count; k++) { m.makeTranslation(list[k].pos.x, list[k].pos.y + 0.06, list[k].pos.z); lineMesh.setMatrixAt(k, m); lineMesh.setColorAt(k, list[k].ok ? COLORS.ok : COLORS.bad); }
+      for (let k = 0; k < lineMesh.count; k++) { const n = list[k].n; q1.setFromUnitVectors(UP, n || UP); p1.copy(list[k].pos).addScaledVector(n || UP, 0.1); m.compose(p1, q1, ONE); lineMesh.setMatrixAt(k, m); lineMesh.setColorAt(k, list[k].ok ? COLORS.ok : COLORS.bad); }
       lineMesh.instanceMatrix.needsUpdate = true; lineMesh.instanceColor.needsUpdate = true;
     },
     clearCursor() { clearPreview(); hideMarker(cursor); cursorOutline.enabled = false; cursorOutline.selectedObjects = []; },
-    select(obj, pos) {
+    select(obj, pos, w = 1, d = 1) {
       if (!obj) { hideMarker(selection); selectOutline.enabled = false; selectOutline.selectedObjects = []; return; }
       selectOutline.selectedObjects = [obj]; selectOutline.enabled = true;
-      showMarker(selection, pos, COLORS.select, 0.9);
+      showMarker(selection, pos, COLORS.select, 0.9, w, d);
     },
     update(dt) {
       time.value += dt;
@@ -216,7 +216,7 @@ export function createHighlighter(scene, camera, composer, hide) {
         u.plate.uniforms.uStrength.value = u.alpha; u.beam.uniforms.uStrength.value = u.alpha;
         if (u.alpha < 0.01 && !u.goal) g.visible = false;
       }
-      if (preview) preview.position.lerp(cursor.position, 1);
+      if (preview) { preview.position.x = cursor.position.x; preview.position.z = cursor.position.z; }
       for (let k = ripples.length - 1; k >= 0; k--) {
         const r = ripples[k], u = r.material.uniforms.uT; u.value += dt * 1.6;
         if (u.value >= 1) { scene.remove(r); r.material.dispose(); r.geometry.dispose(); ripples.splice(k, 1); }

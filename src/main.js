@@ -7,7 +7,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createWorld, worldToTile, tileToWorld, waterNormals, N, TILE, G } from './world.js';
 import { createCity } from './city.js';
-import { TYPES, setNight, mapleMat } from './buildings.js';
+import { TYPES, STYLES, TIER_NAME, tierOf, specOf, makeBuilding, setNight, mapleMat } from './buildings.js';
+import { LEVELS, progress, reward } from './levels.js';
+import { tex } from './textures.js';
 import { createHighlighter } from './highlight.js';
 import { updateLook, look } from './look.js';
 import { warmSakura, createPetals } from './sakura.js';
@@ -52,9 +54,11 @@ controls.screenSpacePanning = false;
 controls.zoomSpeed = 1.1;
 
 // ---------- load the island ----------
+const params0 = new URLSearchParams(location.search);
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem(SLOT_KEY) || 'null'); } catch { saved = null; }
 let oldSave = false;
+if (params0.get('test')) saved = null;
 if (saved && saved.n !== N) { oldSave = true; saved = null; }
 const params = new URLSearchParams(location.search);
 const seed = saved?.seed ?? (Number(params.get('seed')) || Math.floor(Math.random() * 1e9));
@@ -72,8 +76,11 @@ const audio = createAudio();
 let ready = false, lanternsDirty = false;
 const city = createCity(scene, world, saved, {
   onChange: () => { if (!ready) return; petals.setTrees(city.treeList()); flow.setSprings(city.springList()); lanternsDirty = true; },
-  onUnlock: k => toast(`${TYPES[k].icon} ${TYPES[k].name} is now open`, 3200),
-  onHarvest: (i, j, food) => { if (Math.random() < 0.35) toast(`Harvest: +${food} food`); hl.ripple(tilePos(i, j), hl.colors.ok); },
+  onLevel: (l, opens) => levelUp(l, opens),
+  onHarvest: (t, food) => { if (Math.random() < 0.35) toast(`Harvest: +${food} food`); hl.ripple(centreOf(t), hl.colors.ok); },
+  onUpgrade: t => { hl.ripple(centreOf(t), hl.colors.select, Math.max(t.w, t.d)); toast(`⭐ A ${city.describe(t).name} was upgraded`); },
+  onTrip: (kind, v) => { if (kind !== 'goods') toast(kind === 'train' ? `🚉 A train arrived with visitors: +${Math.round(v)}` : `✈️ A plane landed with visitors: +${v}`); },
+  onTerrain: () => { if (!ready) return; terraformed = true; flow.syncGround(); flow.poke(); },
   onHungry: () => toast('The village is hungry. Build fields or paddies.', 3600),
   season: () => env.st.season,
 });
@@ -81,7 +88,7 @@ const flow = createFlow(scene, world, waterNormals());
 city.setFlow(flow);
 petals.setTrees(city.treeList());
 flow.setSprings(city.springList());
-ready = true;
+ready = true; terraformed = true;
 
 // ---------- post ----------
 const composer = new EffectComposer(renderer);
@@ -126,11 +133,15 @@ const clampPan = () => { const lim = N * TILE * 0.55; controls.target.x = THREE.
 
 // ---------- tools ----------
 const CATS = {
-  build: { name: 'Build', icon: '🏠', tools: ['road', 'house', 'apartment', 'shop', 'office', 'pier'] },
+  build: { name: 'Homes', icon: '🏠', tools: ['road', 'street', 'house', 'tower', 'apartment'] },
+  work: { name: 'Work', icon: '🛍️', tools: ['shop', 'store', 'office', 'offices', 'farm', 'paddy', 'mine'] },
+  city: { name: 'Services', icon: '🏥', tools: ['school', 'police', 'fire', 'hospital'] },
+  move: { name: 'Transport', icon: '🚉', tools: ['road', 'street', 'post', 'depot', 'rail', 'station', 'airport', 'pier'] },
   nature: { name: 'Nature', icon: '🌸', tools: ['tree', 'park', 'pond', 'torii', 'temple', 'pagoda', 'pavilion'] },
-  farm: { name: 'Farm & mine', icon: '🌾', tools: ['farm', 'paddy', 'mine'] },
   land: { name: 'Land', icon: '⛰️', tools: ['raise', 'lower', 'level', 'smooth', 'spring'] },
 };
+// what the next building will look like
+const plan = { style: settings.style || 'japan', floors: 10, rot: null, variant: Math.floor(Math.random() * 1e6) };
 let tool = 'look', cat = 'build';
 const toolbar = $('toolbar'), cats = $('cats');
 for (const [k, c] of Object.entries(CATS)) {
@@ -144,12 +155,12 @@ function toolButton(key) {
   const b = document.createElement('button');
   b.className = 'tool' + (T.locked ? ' locked' : '') + (key === tool ? ' active' : '');
   b.dataset.tool = key;
-  const price = key === 'look' || key === 'bulldoze' ? '&nbsp;' : T.terra ? 'brush' : `${T.cost.toLocaleString()}${T.stone ? ` +${T.stone}🪨` : ''}`;
+  const price = key === 'look' || key === 'bulldoze' ? '&nbsp;' : T.terra ? 'brush' : T.size ? `${specOf(key).cost.toLocaleString()}+` : `${T.cost.toLocaleString()}${T.stone ? ` +${T.stone}🪨` : ''}`;
   b.innerHTML = `<span class="ico" style="background:${T.color}33">${T.icon}</span><span class="name">${T.name}</span><span class="price">${price}</span>${T.locked ? '<span class="lock">PASS</span>' : ''}<span class="soonlock"></span>`;
   b.title = T.tip || '';
   b.onclick = () => {
     if (T.locked) return toast('Landmarks come with the Island Pass, coming soon');
-    if (!city.unlocked(key)) return toast(`${T.name} opens when ${T.unlock} people live on your island`);
+    if (!city.unlocked(key)) return toast(`${T.name} opens at town level ${T.lvl}`);
     pickTool(key);
   };
   return b;
@@ -162,15 +173,28 @@ function renderTools() {
   refreshLocks();
 }
 function refreshLocks() {
-  document.querySelectorAll('.tool').forEach(b => { const T = TYPES[b.dataset.tool]; const l = T && T.unlock && !city.unlocked(b.dataset.tool); b.classList.toggle('gated', !!l); const sl = b.querySelector('.soonlock'); if (sl) sl.textContent = l ? `👥 ${T.unlock}` : ''; });
+  document.querySelectorAll('.tool').forEach(b => { const T = TYPES[b.dataset.tool], l = T && T.lvl && !city.unlocked(b.dataset.tool); b.classList.toggle('gated', !!l); const sl = b.querySelector('.soonlock'); if (sl) sl.textContent = l ? `Lv ${T.lvl}` : ''; });
 }
+// options for the building in hand: region, floors, turn
+function renderOptions() {
+  const T = TYPES[tool], box = $('opts'), show = T && !T.terra && !T.line && !T.paint && (T.styled || T.floors || T.road); box.classList.toggle('show', !!show); if (!show) return;
+  const st = $('opt-styles'); st.style.display = T.styled ? '' : 'none'; st.innerHTML = '';
+  if (T.styled) for (const [k, s] of Object.entries(STYLES)) { const b = document.createElement('button'); b.className = 'chip' + (k === plan.style ? ' active' : ''); b.innerHTML = `<span>${s.icon}</span>${s.name}`; b.onclick = () => { plan.style = settings.style = k; saveSettings(); renderOptions(); ghostRefresh(); }; st.appendChild(b); }
+  $('opt-floors-row').style.display = T.floors ? '' : 'none';
+  if (T.floors) { const f = $('opt-floors'); f.min = T.floors[0]; f.max = T.floors[1]; plan.floors = Math.min(T.floors[1], Math.max(T.floors[0], plan.floors)); f.value = plan.floors; $('opt-floors-v').textContent = plan.floors; }
+  $('opt-size').textContent = T.size ? 'Drag on the land to set the size' : T.fix ? `Takes ${T.fix[0]} by ${T.fix[1]} tiles` : 'Click to place';
+  $('opt-turn').textContent = plan.rot === null ? 'Faces the road' : ['Facing north', 'Facing east', 'Facing south', 'Facing west'][plan.rot];
+}
+$('opt-floors').oninput = e => { plan.floors = Number(e.target.value); $('opt-floors-v').textContent = plan.floors; ghostRefresh(); };
+const turnPlan = () => { plan.rot = plan.rot === null ? 0 : plan.rot === 3 ? null : plan.rot + 1; renderOptions(); ghostRefresh(); };
+$('opt-turn').onclick = turnPlan;
 function pickTool(key) {
   tool = key; document.querySelectorAll('.tool').forEach(x => x.classList.toggle('active', x.dataset.tool === key));
   setControlMode(); if (key !== 'look') select(null);
   $('brush').classList.toggle('show', !!TYPES[key]?.terra);
-  look.uBrush.value.w = 0; hl.line([]); ghostRefresh();
+  look.uBrush.value.w = 0; hl.line([]); renderOptions(); ghostRefresh();
 }
-renderTools();
+renderTools(); renderOptions();
 function setControlMode() {
   const building = tool !== 'look';
   const classic = settings.layout === 'classic';
@@ -191,33 +215,54 @@ function aim(e) {
   ray.setFromCamera(ndc, camera);
 }
 const inGrid = (i, j) => i >= 0 && j >= 0 && i < N && j < N;
+// Steps along the ray over the height field, then narrows in. Much quicker than testing every triangle.
 function pickPoint(e) {
-  aim(e);
-  const h = ray.intersectObject(world.terrain, false)[0];
-  if (h) hit.copy(h.point); else { plane.constant = 0; if (!ray.ray.intersectPlane(plane, hit)) return null; }
-  return hit;
+  aim(e); const o = ray.ray.origin, v = ray.ray.direction; if (v.y > -0.001) return null;
+  const y = (t) => o.y + v.y * t - Math.max(0, world.heightAt(o.x + v.x * t, o.z + v.z * t)); let a = Math.max(0, (o.y - 10) / -v.y), b = a; const end = o.y / -v.y + 0.5;
+  while (b < end && y(b) > 0) { a = b; b += 0.35; }
+  for (let k = 0; k < 10; k++) { const c = (a + b) / 2; if (y(c) > 0) a = c; else b = c; }
+  return hit.set(o.x + v.x * b, Math.max(0, world.heightAt(o.x + v.x * b, o.z + v.z * b)), o.z + v.z * b);
 }
 function pick(e) { const p = pickPoint(e); if (!p) return null; const [i, j] = worldToTile(p.x, p.z); return inGrid(i, j) ? [i, j] : null; }
 function pickBuilding(e) {
   aim(e);
-  const list = city.root.children.filter(o => o.userData.tile && city.tiles[o.userData.tile[1] * N + o.userData.tile[0]]?.type !== 'road');
+  const list = city.root.children.filter(o => o.userData.tile && city.tiles[o.userData.tile[1] * N + o.userData.tile[0]]?.type !== 'road' && !['street', 'rail'].includes(city.tiles[o.userData.tile[1] * N + o.userData.tile[0]]?.type));
   const h = ray.intersectObjects(list, true)[0];
   if (h) { let o = h.object; while (o && !o.userData.tile) o = o.parent; if (o) return o; }
   const t = pick(e); if (!t) return null;
   const cur = city.tiles[t[1] * N + t[0]];
-  return cur && cur.type !== 'road' ? cur.obj : null;
+  return cur && !TYPES[cur.type].line ? cur.obj : null;
 }
 const tilePos = (i, j) => { const p = tileToWorld(i, j); p.y = city.groundY(i, j); return p; };
+const centreOf = t => { const p = city.centre(t.i, t.j, t.w, t.d); p.y = t.y; return p; };
+const slopeAt = p => new THREE.Vector3(world.heightAt(p.x - 0.9, p.z) - world.heightAt(p.x + 0.9, p.z), 1.8, world.heightAt(p.x, p.z - 0.9) - world.heightAt(p.x, p.z + 0.9)).normalize();
 
-let hover = null, lastEvent = null;
+// The plot for the tool in hand: from where the drag began to the cursor, held to the sizes the building allows.
+function plotFor(a, b) {
+  const T = TYPES[tool]; let w = 1, d = 1, i = b[0], j = b[1];
+  if (T.fix) {
+    // fixed sizes turn on their own so the front meets a road
+    const tries = plan.rot === null ? [0, 1] : [plan.rot % 2]; let best = null;
+    for (const q of tries) { const W = q ? T.fix[1] : T.fix[0], D = q ? T.fix[0] : T.fix[1], I = b[0] - (W >> 1), J = b[1] - (D >> 1), ok = !city.check(tool, I, J, { w: W, d: D }), r = plan.rot ?? city.autoRot(I, J, W, D), long = plan.rot !== null || r % 2 === q; const sc = (ok ? 2 : 0) + (long ? 1 : 0); if (!best || sc > best.sc) best = { sc, i: I, j: J, w: W, d: D, rot: long ? r : q ? 1 : 2 }; }
+    return best;
+  }
+  if (T.size && a) { const cap = (v, n, x) => Math.max(n, Math.min(x, v)), m = Math.max(T.size[2], T.size[3]), n = Math.min(T.size[2], T.size[3]); w = cap(Math.abs(b[0] - a[0]) + 1, 1, m); d = cap(Math.abs(b[1] - a[1]) + 1, 1, m); if (w > n && d > n) { if (w >= d) d = n; else w = n; } i = b[0] < a[0] ? a[0] - w + 1 : a[0]; j = b[1] < a[1] ? a[1] - d + 1 : a[1]; }
+  return { i, j, w, d, rot: plan.rot ?? city.autoRot(i, j, w, d) };
+}
+const planned = p => ({ w: p.w, d: p.d, rot: p.rot, style: plan.style, floors: TYPES[tool].floors ? plan.floors : undefined, variant: plan.variant });
+
+let hover = null, lastEvent = null, curPlot = null;
 function ghostAt(t, e) {
-  hover = t;
+  hover = t; const T = TYPES[tool];
   if (tool === 'look') { hl.hover(e ? pickBuilding(e) : null); return null; }
-  if (TYPES[tool]?.terra) { hl.clearCursor(); return null; }
-  if (!t) { hl.clearCursor(); return null; }
-  const why = city.check(tool, ...t), pos = tilePos(...t);
-  if (tool === 'bulldoze') hl.remove({ pos, obj: city.tiles[t[1] * N + t[0]]?.obj || null });
-  else hl.build({ type: tool, pos, ok: !why, rotY: TYPES[tool].road ? city.faceAngle(...t) : 0 });
+  if (T?.terra || !t) { hl.clearCursor(); return null; }
+  if (tool === 'bulldoze') { const o = city.tiles[t[1] * N + t[0]]; hl.remove(o ? { pos: centreOf(o), obj: o.obj, w: o.w, d: o.d } : { pos: tilePos(...t), obj: null }); return city.check(tool, ...t); }
+  if (T.line) { const why = city.check(tool, ...t); hl.build({ pos: tilePos(...t), ok: !why }); return why; }
+  const p = (curPlot = plotFor(down?.t, t)), o = planned(p), why = city.check(tool, p.i, p.j, o), pos = city.centre(p.i, p.j, p.w, p.d), side = p.rot % 2, spec = { ...o, w: side ? p.d : p.w, d: side ? p.w : p.d };
+  pos.y = T.on === 'water' ? 0 : Math.max(0, city.ground(p.i, p.j, p.w, p.d).mean);
+  hl.build({ key: [tool, spec.w, spec.d, T.styled ? plan.style : '', spec.floors || '', T.size ? plan.variant : ''].join(), make: () => { const g = makeBuilding(tool, spec); g.traverse(q => { if (q.userData.grow?.value !== undefined) q.userData.grow.value = 1; }); return g; }, pos, ok: !why, rotY: T.road || tool === 'torii' ? city.FACE[p.rot] : 0, w: p.w, d: p.d });
+  const c = specOf(tool, p.w, p.d, o.floors); curPlot.label = `${tool === 'house' ? `${STYLES[plan.style].name} ${TIER_NAME[tierOf(p.w * p.d)].toLowerCase()}` : T.name}${T.size ? ` ${p.w} by ${p.d}` : ''}${T.floors ? `, ${o.floors} floors` : ''} · ${c.cost.toLocaleString()} coins${c.stone ? ` + ${c.stone} stone` : ''}${c.people ? ` · ${c.people} people` : c.jobs ? ` · ${c.jobs} jobs` : ''}`;
+  if (T.size) $('opt-size').textContent = curPlot.label;
   return why;
 }
 function ghostRefresh() { if (lastEvent) ghostAt(hover, lastEvent); }
@@ -228,19 +273,17 @@ let selected = null;
 function select(obj) {
   selected = obj;
   if (!obj) { hl.select(null); card.classList.remove('show'); return; }
-  const [i, j] = obj.userData.tile, t = city.tiles[j * N + i], T = TYPES[t.type];
-  hl.select(obj, tilePos(i, j));
-  card.querySelector('.ico').textContent = T.icon;
-  card.querySelector('.ico').style.background = T.color + '33';
-  card.querySelector('.name').textContent = T.name;
-  card.querySelector('.meta').textContent = city.describe(i, j);
-  card.classList.add('show');
-  audio.click(760);
+  const t = city.tiles[obj.userData.tile[1] * N + obj.userData.tile[0]]; selT = t;
+  hl.select(obj, centreOf(t), t.w, t.d); fillCard(); card.classList.add('show'); audio.click(760);
+}
+let selT = null;
+function fillCard() {
+  const c = city.describe(selT); card.querySelector('.ico').textContent = c.icon; card.querySelector('.ico').style.background = c.color + '33';
+  card.querySelector('.name').textContent = c.name + (c.stars ? ' ' + '★'.repeat(c.stars) + '☆'.repeat(3 - c.stars) : ''); card.querySelector('.meta').textContent = c.meta;
 }
 $('sel-remove').onclick = () => {
-  if (!selected) return;
-  const [i, j] = selected.userData.tile; const p = tilePos(i, j);
-  city.place('bulldoze', i, j); hl.ripple(p, hl.colors.remove); audio.click(180); select(null); hud();
+  if (!selected) return; const p = centreOf(selT), z = Math.max(selT.w, selT.d);
+  city.remove(selT); hl.ripple(p, hl.colors.remove, z); audio.click(180); select(null); hud();
 };
 $('sel-close').onclick = () => select(null);
 
@@ -256,15 +299,14 @@ function lineTiles(a, b) {
 function previewLine(a, b) {
   let money = city.s.money;
   const list = lineTiles(a, b).map(t => {
-    const exists = city.tiles[t[1] * N + t[0]]?.type === 'road';
-    const why = exists ? null : city.check('road', ...t);
-    const ok = !why && (exists || money >= TYPES.road.cost);
-    if (ok && !exists) money -= TYPES.road.cost;
-    return { t, pos: tilePos(...t), ok, exists };
+    const cell = city.tiles[t[1] * N + t[0]], exists = cell && (cell.type === tool || (tool === 'road' && cell.type === 'street') || (tool === 'rail' && cell.rail)), price = TYPES[tool].cost;
+    const why = exists ? null : city.check(tool, ...t), ok = !why && (exists || money >= price);
+    if (ok && !exists) money -= price;
+    const pos = tilePos(...t); return { t, pos, n: slopeAt(pos), ok, exists, why };
   });
   hl.line(list);
-  const cost = list.filter(x => x.ok && !x.exists).length * TYPES.road.cost;
-  return { list, cost };
+  const cost = list.filter(x => x.ok && !x.exists).length * TYPES[tool].cost;
+  return { list, cost, bad: list.find(x => !x.ok) };
 }
 
 // ---------- input ----------
@@ -275,9 +317,10 @@ canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (e.pointerType === 'touch' && activeTouches() > 1) { down = null; return; }
   down = { x: e.clientX, y: e.clientY, t: pick(e) }; lastTile = null;
-  painting = tool !== 'look' && tool !== 'road' && !!TYPES[tool]?.paint;
+  painting = tool !== 'look' && !!TYPES[tool]?.paint;
   if (TYPES[tool]?.terra) { const p = pickPoint(e); if (p) { brushActive = true; brushLevel = world.heightAt(p.x, p.z); } }
   if (painting && down.t) tryPlace(down.t);
+  else if (tool !== 'look' && !TYPES[tool]?.terra && !TYPES[tool]?.line) { curPlot = null; ghostAt(down.t, e); } // what you see is what gets built
 });
 canvas.addEventListener('pointermove', e => {
   lastEvent = e;
@@ -287,14 +330,14 @@ canvas.addEventListener('pointermove', e => {
     tip(null); return;
   }
   const t = pick(e);
-  if (tool === 'road' && down?.t && t) {
-    const { cost, list } = previewLine(down.t, t);
+  if (TYPES[tool]?.line && down?.t && t) {
+    const { cost, list, bad } = previewLine(down.t, t);
     hl.clearCursor();
-    tip(`${list.length} tiles · ${cost.toLocaleString()} coins`, e);
+    tip(`${list.length} tiles · ${cost.toLocaleString()} coins${bad ? ' · ' + (bad.why || 'Not enough coins') : ''}`, e);
     return;
   }
   const why = ghostAt(t, e);
-  if (tool !== 'look' && t) tip(why ? why : `${TYPES[tool].name}${TYPES[tool].cost ? ' · ' + TYPES[tool].cost.toLocaleString() + ' coins' : ''}`, e);
+  if (tool !== 'look' && t) tip(why ? why : !TYPES[tool].line && tool !== 'bulldoze' && curPlot?.label ? curPlot.label : TYPES[tool].name, e);
   else tip(null);
   if (down && painting && t && (e.buttons & 1 || e.pointerType === 'touch')) tryPlace(t);
 });
@@ -303,14 +346,14 @@ addEventListener('pointerup', e => {
   if (!down) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
   if (tool === 'look') { if (moved < 6 && e.target === canvas) select(pickBuilding(e)); }
-  else if (tool === 'road' && down.t) {
+  else if (TYPES[tool]?.line && down.t) {
     const end = pick(e) || down.t;
     const { list } = previewLine(down.t, end);
-    let n = 0; for (const x of list) if (x.ok && !x.exists && !city.place('road', ...x.t)) { n++; hl.ripple(x.pos, hl.colors.ok); }
-    if (n) { audio.click(520); hud(); } else if (list.length === 1 && !list[0].ok) toast(city.check('road', ...list[0].t) || 'Path is already here');
+    let n = 0; for (const x of list) if (x.ok && !x.exists && !city.place(tool, ...x.t)) { n++; if (n % 3 === 1) hl.ripple(x.pos, hl.colors.ok); }
+    if (n) { audio.click(520); hud(); } else { const bad = list.find(x => !x.ok); toast(bad?.why || (bad ? 'Not enough coins' : 'Already here')); }
     hl.line([]);
-  } else if (!painting && !TYPES[tool]?.terra && moved < 8 && down.t) { const why = tryPlace(down.t); if (why) toast(why); }
-  down = null; painting = false;
+  } else if (!painting && !TYPES[tool]?.terra && down.t && e.target === canvas) { const why = placePlot(pick(e) || down.t); if (why) toast(why, 2600); }
+  down = null; painting = false; ghostRefresh();
 });
 canvas.addEventListener('pointerleave', () => { hl.clearCursor(); tip(null); lastEvent = null; look.uBrush.value.w = 0; });
 const touches = new Set();
@@ -319,6 +362,11 @@ addEventListener('pointerup', e => touches.delete(e.pointerId), true);
 addEventListener('pointercancel', e => touches.delete(e.pointerId), true);
 const activeTouches = () => touches.size;
 
+function placePlot(t) {
+  const p = curPlot || plotFor(down.t, t), why = city.place(tool, p.i, p.j, planned(p));
+  if (!why) { const c = city.tiles[p.j * N + p.i]; audio.click(520); hud(); hl.ripple(centreOf(c), hl.colors.ok, Math.max(p.w, p.d)); plan.variant = Math.floor(Math.random() * 1e6); }
+  return why;
+}
 function tryPlace(t) {
   if (lastTile && lastTile[0] === t[0] && lastTile[1] === t[1]) return null;
   lastTile = t;
@@ -326,7 +374,7 @@ function tryPlace(t) {
   if (!why) {
     audio.click(tool === 'bulldoze' ? 180 : 520); hud();
     hl.ripple(tilePos(...t), tool === 'bulldoze' ? hl.colors.remove : hl.colors.ok);
-    if (selected && !selected.parent) select(null);
+    if (selected && !selT?.obj?.parent) select(null);
     ghostRefresh();
   }
   return why;
@@ -342,8 +390,7 @@ function terraformStep(dt) {
   terraT += dt;
   if (terraT > 0.12) {
     terraT = 0;
-    const changed = world.commitTerrain();
-    if (changed) { city.terrainChanged(changed); flow.syncGround(); flow.poke(); }
+    city.settle();
   }
 }
 $('brush-size').oninput = e => { brush.size = Number(e.target.value); $('brush-size-v').textContent = brush.size.toFixed(1); };
@@ -354,6 +401,7 @@ const keys = new Set();
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.key.toLowerCase());
+  if (e.key.toLowerCase() === 't') turnPlan();
   if (e.key === 'Escape') { select(null); pickTool('look'); }
   if (e.key === ' ') { e.preventDefault(); speedI = (speedI + 1) % speeds.length; $('btn-speed').textContent = speeds[speedI] ? speeds[speedI] + 'x' : '❚❚'; }
   if (e.key === '[') { brush.size = Math.max(1, brush.size - 0.5); $('brush-size').value = brush.size; $('brush-size-v').textContent = brush.size.toFixed(1); }
@@ -400,7 +448,8 @@ function hud() {
   $('clock').textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   $('season').textContent = `${night && env.st.weather === 'clear' ? '🌙' : W_ICON[env.st.weather] || '☀️'} ${SEASONS[env.st.season]} · Day ${s.day}`;
   refreshLocks();
-  if (selected?.parent) card.querySelector('.meta').textContent = city.describe(...selected.userData.tile);
+  if (selected?.parent) fillCard(); else if (selected && selT?.obj?.parent) { selected = selT.obj; hl.select(selected, centreOf(selT), selT.w, selT.d); }
+  const pr = progress(s.xp); $('lv').textContent = pr.l; $('lvbar').style.width = Math.round(pr.t * 100) + '%'; $('income').textContent = s.income ? (s.income > 0 ? '+' : '') + s.income : '';
 }
 const tipEl = $('tooltip');
 function tip(text, e) { if (!text || isTouch) { tipEl.style.opacity = 0; return; } tipEl.textContent = text; tipEl.style.left = e.clientX + 'px'; tipEl.style.top = e.clientY + 'px'; tipEl.style.opacity = 1; }
@@ -435,6 +484,19 @@ $('btn-menu').onclick = () => { slots(); cloud.render(); $('menu').classList.rem
 $('btn-close').onclick = () => $('menu').classList.add('hidden');
 $('btn-new').onclick = () => { if (confirm('Start a new island? This island will be replaced.')) newIsland(); };
 function newIsland() { localStorage.removeItem(SLOT_KEY); started = false; removeEventListener('beforeunload', save); location.href = location.pathname + '?new=1&seed=' + Math.floor(Math.random() * 1e9); }
+
+// ---------- town levels ----------
+function levelRows() {
+  const p = progress(city.s.xp); $('lv-title').textContent = `Level ${p.l}: ${LEVELS[p.l - 1].name}`; $('lv-left').textContent = p.left ? `${p.left.toLocaleString()} more experience to reach level ${p.l + 1}. You earn it by building, welcoming people, harvests, deliveries, trains and flights.` : 'You have reached the top level.'; $('lv-big').style.width = Math.round(p.t * 100) + '%';
+  $('lv-list').innerHTML = LEVELS.map((L, k) => { const o = Object.values(TYPES).filter(T => T.lvl === k + 1); return `<div class="lvrow${k + 1 <= p.l ? ' done' : ''}"><b>${k + 1}</b><div>${L.name}<small>${o.length ? o.map(T => `${T.icon} ${T.name}`).join(' · ') : k ? `Reward: ${reward(k + 1).toLocaleString()} coins` : 'Homes, paths, tea houses, gardens and fields'}</small></div></div>`; }).join('');
+}
+$('btn-level').onclick = () => { levelRows(); $('levels').classList.remove('hidden'); };
+$('btn-levels-close').onclick = () => $('levels').classList.add('hidden');
+let lvT = 0;
+function levelUp(l, opens) {
+  const el = $('levelup'); el.innerHTML = `<div class="lu-k">Level ${l}</div><div class="lu-n">${LEVELS[l - 1].name}</div><div class="lu-o">${opens.length ? 'Now open: ' + opens.map(k => `${TYPES[k].icon} ${TYPES[k].name}`).join(', ') : 'Your island keeps growing'}</div><div class="lu-r">+${reward(l).toLocaleString()} coins</div>`;
+  el.classList.add('show'); clearTimeout(lvT); lvT = setTimeout(() => el.classList.remove('show'), 5200); [523, 659, 784].forEach((f, k) => setTimeout(() => audio.click(f, 0.5, 'sine'), k * 130)); refreshLocks();
+}
 
 // ---------- settings panel ----------
 function bindSetting(id, key, kind = 'value', after) {
@@ -496,7 +558,7 @@ function begin() {
   started = true; intro = 0;
   audio.unlock(); audio.set(settings.sound, settings.volume);
   save(true);
-  if (!saved) setTimeout(() => toast('Pick a category below, then a tool. Drag paths to draw them.', 4200), 2600);
+  if (!saved) setTimeout(() => toast('Pick a category below, then a tool. Drag to draw paths, or to size a home.', 4200), 2600);
 }
 $('btn-continue').onclick = () => { $('island-name').value = islandName; begin(); };
 $('btn-start').onclick = () => { if (saved && !params.get('new')) { if (confirm('Start a new island? Your current island will be replaced.')) newIsland(); return; } begin(); };
@@ -513,7 +575,7 @@ addEventListener('resize', () => {
 const clock3 = new THREE.Clock();
 let elapsed = 0, hudT = 0, intro = -1;
 const sunTint = new THREE.Color(), sunScreen = new THREE.Vector3(), introFrom = new THREE.Vector3(70, 60, 95), introTo = new THREE.Vector3(18, 22, 28);
-window.__tidetown = { city, world, hl, env, flow, select, ghostAt, tilePos, camera, controls, settings, applyQuality, setTool: k => pickTool(k), setHour: h => { city.s.hour = h; }, begin, render: () => frame(0), terraform: (op, x, z, r, t) => { world.terraform(op, x, z, r, 1, t, world.heightAt(x, z), city.locked); const c = world.commitTerrain(); if (c) { city.terrainChanged(c); flow.syncGround(); flow.poke(); } terraformed = true; } };
+window.__tidetown = { frame: d => frame(d), city, world, hl, env, flow, select, ghostAt, tilePos, camera, controls, settings, applyQuality, setTool: k => pickTool(k), setHour: h => { city.s.hour = h; }, begin, render: () => frame(0), terraform: (op, x, z, r, t) => { world.terraform(op, x, z, r, 1, t, world.heightAt(x, z), city.locked); city.settle(); }, plan, plotFor, pickPoint, placeAt: (type, i, j, o) => city.place(type, i, j, o), snapshot: () => snapshot(), renderer, composer };
 function frame(dtIn) {
   const dt = dtIn ?? Math.min(clock3.getDelta(), 0.05);
   elapsed += dt;
@@ -528,7 +590,7 @@ function frame(dtIn) {
   updatePonds(dt);
   const night = world.state.night;
   setNight(night);
-  updateLook(camera, world.state.sunDir, sunTint.copy(world.sun.color).multiplyScalar(world.sun.intensity / 2.6), world.state.day, dt);
+  updateLook(camera, world.state.sunDir, sunTint.copy(world.sun.color).multiplyScalar(world.sun.intensity / 4.1), world.state.day, dt);
   updateLights(dt, night);
   hl.update(dt);
   terraformStep(dt);
@@ -558,7 +620,9 @@ function frame(dtIn) {
   if ((hudT += dt) > 0.25) { hudT = 0; hud(); }
   composer.render();
 }
-renderer.setAnimationLoop(() => frame());
+if (!params.get('test')) renderer.setAnimationLoop(() => frame());
+// draw the wall and roof textures ahead of time, one per idle moment, so the first drag never stalls
+['brick', 'siding', 'stucco', 'shingle', 'terracotta', 'ashlar', 'concrete', 'asphalt', 'wood', 'moss'].forEach((n, k) => setTimeout(() => tex(n), 1500 + k * 260));
 hud();
 startScreen();
 requestAnimationFrame(() => setTimeout(() => $('loader').classList.add('done'), 300));

@@ -4,6 +4,9 @@ Tidetown is a free, open source 3D village builder that runs in any web browser.
 
 Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and AI.
 
+![Homes from around the world](docs/screenshot-homes.jpg)
+![City services](docs/screenshot-city.jpg)
+![Drag to size a building](docs/screenshot-drag.png)
 ![Spring day](docs/screenshot-day.jpg)
 ![Lantern-lit night](docs/screenshot-night.jpg)
 ![Autumn](docs/screenshot-autumn.jpg)
@@ -11,6 +14,13 @@ Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and
 ![Terraforming with flowing water](docs/screenshot-terraform.jpg)
 
 ## What you can do
+
+- **Drag to size any home:** one tile makes a cottage, more makes a house, villa, mansion or grand estate
+- **Seven regional styles:** Japanese, American, European, Mediterranean, Indian (Kerala), Nordic and Modern, each with its own walls, roofs, porches and gardens
+- **Penthouse towers, offices and shopping streets:** pick the plot by dragging and the floors with a slider
+- **City services:** schools, police, fire stations, hospitals and post offices that reach homes along the roads
+- **Working logistics:** post vans bring mail, depot vans restock shops, trains run between joined stations, planes land at the airport
+- **Ten town levels:** earn experience, open new buildings and collect rewards. Well served homes earn up to three stars
 
 - **Build a village:** houses, ryokan inns, tea houses, markets and wooden docks, joined by stone paths you drag out in one line
 - **Grow nature:** sakura trees that grow in and bloom, zen gardens, koi ponds, torii gates and a temple made by a shape grammar
@@ -35,6 +45,7 @@ Procedural PBR textures with normal and roughness maps (wet puddles on stone), s
 | Pan | Left drag in Look (Builder layout), middle drag | WASD or arrows | Two fingers |
 | Turn | Right drag | Q and E | One finger in Look |
 | Zoom | Scroll | R and F | Pinch |
+| Turn a building | | T | Button in the options |
 | Pause | | Space | |
 | Brush size | | [ and ] | Slider |
 
