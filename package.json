@@ -1,0 +1,21 @@
+{
+  "name": "tidetown",
+  "version": "0.1.0",
+  "description": "Build a coastal city on a small island, right in your browser. Realistic ocean with reflections, day and night cycle, cars and boats. Three.js, open source.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  },
+  "keywords": ["city-builder", "browser-game", "threejs", "webgl", "3d-game", "island", "simulation", "open-source", "vite"],
+  "author": "Sreeraj KS"
+}
