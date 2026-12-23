@@ -568,10 +568,16 @@ for (const isl of ISLANDS) if (near.list[isl.id]) { const b = document.createEle
 function paintChips() { for (const isl of ISLANDS) if (chips[isl.id]) { const o = owned.has(isl.id); chips[isl.id].textContent = `${o ? '🌉' : '🔒'} ${isl.name}`; chips[isl.id].classList.toggle('owned', o); } }
 paintChips(); owned.forEach(id => near.open(id, true));
 const chipP = new THREE.Vector3();
+// Labels float over each island. When an island is out of view, its label waits at the screen edge with an arrow pointing to it.
 function placeChips() {
+  const W = innerWidth, H = innerHeight, mx = isTouch ? 62 : 78, top = W < 760 ? 172 : 142, bot = H - 205, put = [];
   for (const [id, b] of Object.entries(chips)) {
-    chipP.copy(near.list[id].pos).setY(17).project(camera); const x = (chipP.x + 1) / 2 * innerWidth, y = (1 - chipP.y) / 2 * innerHeight, on = started && chipP.z < 1 && x > 40 && x < innerWidth - 40 && y > 80 && y < innerHeight - 190;
-    b.style.opacity = on ? 1 : 0; b.style.pointerEvents = on && tool === 'look' ? 'auto' : 'none'; if (on) b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+    chipP.copy(near.list[id].pos).setY(17).project(camera); const behind = chipP.z > 1; let x = (chipP.x + 1) / 2 * W, y = (1 - chipP.y) / 2 * H; if (behind) { x = W - x; y = H - y; }
+    const out = behind || x < mx || x > W - mx || y < top || y > bot, show = started && (!out || tool === 'look'); let arrow = '';
+    if (out) { const cx = W / 2, cy = (top + bot) / 2, dx = x - cx, dy = y - cy, k = Math.min((W / 2 - mx) / Math.max(1, Math.abs(dx)), ((bot - top) / 2) / Math.max(1, Math.abs(dy))), f = behind ? k : Math.min(1, k); x = cx + dx * f; y = cy + dy * f; arrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8]; }
+    for (let n = 0; n < 4; n++) for (const q of put) if (Math.abs(q[0] - x) < 138 && Math.abs(q[1] - y) < 34) y = q[1] + (q[1] > bot - 40 ? -36 : 36); put.push([x, y]);
+    if (b.dataset.arrow !== arrow) { b.dataset.arrow = arrow; b.classList.toggle('far', !!arrow); }
+    b.style.opacity = show ? (arrow ? 0.82 : 1) : 0; b.style.pointerEvents = show && tool === 'look' ? 'auto' : 'none'; b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
   }
 }
 function islandSheet(isl) {
