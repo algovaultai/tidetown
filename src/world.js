@@ -154,7 +154,7 @@ export function createWorld(renderer, scene, seed, savedHeights) {
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), gr = new Float32Array(pos.count);
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('grassy', new THREE.BufferAttribute(gr, 1));
-  const sand = new THREE.Color('#e6d3a3'), wet = new THREE.Color('#b19d70'), lush = new THREE.Color('#3f6f2a'), fresh = new THREE.Color('#5e8c3a'), dry = new THREE.Color('#8c8c4e'), dark = new THREE.Color('#33592a'), rock = new THREE.Color('#7d776c'), rockDark = new THREE.Color('#57524a'), sea = new THREE.Color('#2c6f76'), soil = new THREE.Color('#6b5038');
+  const sand = new THREE.Color('#e6d3a3'), wet = new THREE.Color('#b19d70'), lush = new THREE.Color('#3f6f2a'), fresh = new THREE.Color('#5e8c3a'), dry = new THREE.Color('#8c8c4e'), dark = new THREE.Color('#33592a'), rock = new THREE.Color('#7d776c'), rockDark = new THREE.Color('#57524a'), sea = new THREE.Color('#1d5f6b'), soil = new THREE.Color('#6b5038');
   const c = new THREE.Color(), g2 = new THREE.Color();
   function shadeVertex(k) {
     const i = k % G, j = Math.floor(k / G), x = pos.getX(k), z = pos.getZ(k), y = H[k];
@@ -175,7 +175,7 @@ export function createWorld(renderer, scene, seed, savedHeights) {
       if (y < 0.55) { const t = (y - 0.3) / 0.25; c.copy(sand).lerp(c, t); gw *= t; }
     } else if (y > 0.05) c.copy(sand);
     else if (y > -1.2) c.copy(wet).lerp(sand, (y + 1.2) / 1.25);
-    else c.copy(sea).lerp(wet, Math.max(0, (y + 6) / 5));
+    else c.copy(sea).lerp(wet, Math.pow(Math.max(0, (y + 4.6) / 3.4), 1.4));
     col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; gr[k] = gw;
   }
   for (let k = 0; k < pos.count; k++) shadeVertex(k);
@@ -205,6 +205,10 @@ export function createWorld(renderer, scene, seed, savedHeights) {
   water.material.transparent = true;
   water.name = 'water';
   scene.add(water);
+
+  // the floor of the open sea, so the water has depth all the way to the horizon
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(4000, 48).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#1d5f6b' }));
+  floor.position.y = -4.6; floor.name = 'seafloor'; scene.add(floor);
 
   const sky = new Sky();
   sky.scale.setScalar(5000);

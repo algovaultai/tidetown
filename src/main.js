@@ -19,6 +19,7 @@ import { createFlow } from './flow.js';
 import { createEnv, SEASONS } from './env.js';
 import { createAudio } from './audio.js';
 import { createCloud } from './cloud.js';
+import { createNeighbours } from './neighbours.js';
 
 const SLOT_KEY = 'tidetown.slot1', SET_KEY = 'tidetown.settings';
 const $ = id => document.getElementById(id);
@@ -86,6 +87,7 @@ const city = createCity(scene, world, saved, {
 });
 const flow = createFlow(scene, world, waterNormals());
 city.setFlow(flow);
+const near = createNeighbours(scene, world);
 petals.setTrees(city.treeList());
 flow.setSprings(city.springList());
 ready = true; terraformed = true;
@@ -93,7 +95,7 @@ ready = true; terraformed = true;
 // ---------- post ----------
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const hideForPasses = [world.water, world.sky, city.carGroup, world.grass.mesh, petals.mesh, world.night.stars, flow.mesh];
+const hideForPasses = [world.water, world.sky, city.carGroup, world.grass.mesh, petals.mesh, world.night.stars, flow.mesh, near.root];
 const ao = createAO(scene, camera, hideForPasses);
 composer.addPass(ao);
 const hl = createHighlighter(scene, camera, composer, hideForPasses);
@@ -143,7 +145,7 @@ function updateLights(dt, night) {
 }
 applyQuality();
 
-const clampPan = () => { const lim = N * TILE * 0.55; controls.target.x = THREE.MathUtils.clamp(controls.target.x, -lim, lim); controls.target.z = THREE.MathUtils.clamp(controls.target.z, -lim, lim); controls.target.y = THREE.MathUtils.lerp(controls.target.y, Math.max(0, world.heightAt(controls.target.x, controls.target.z)) * 0.6, 0.05); };
+const clampPan = () => { const lim = N * TILE * 1.05; controls.target.x = THREE.MathUtils.clamp(controls.target.x, -lim, lim); controls.target.z = THREE.MathUtils.clamp(controls.target.z, -lim, lim); controls.target.y = THREE.MathUtils.lerp(controls.target.y, Math.max(0, world.heightAt(controls.target.x, controls.target.z)) * 0.6, 0.05); };
 
 // ---------- tools ----------
 const CATS = {
@@ -550,6 +552,36 @@ const ISLANDS = [
   { id: 'bamboo', name: 'Bamboo Reach', desc: 'Misty valleys of bamboo and terraced rice.', img: 'islands/bamboo.jpg', art: 'linear-gradient(160deg,#d9efb0 0%,#6aa04a 50%,#2c4f3a 100%)' },
   { id: 'ember', name: 'Ember Cove', desc: 'Black sand, a sleeping volcano and red maples.', img: 'islands/ember.jpg', art: 'linear-gradient(160deg,#ffb07a 0%,#a0402a 50%,#2a1a1a 100%)' },
 ];
+// ---------- the islands around yours ----------
+// An island is owned when the player has the Island Pass. Payments are not connected yet, so nothing is owned by default.
+// To see a bridge while developing, add ?unlock=lantern (or several: lantern,frost,bamboo,ember) to the address.
+const owned = new Set((params.get('unlock') || '').split(',').filter(id => near.list[id]));
+function unlockIsland(id) { // call this after a purchase
+  owned.add(id); near.open(id); const o = near.list[id]; flyTo(o.dir.clone().multiplyScalar(62), 46); toast(`The bridge to ${ISLANDS.find(x => x.id === id).name} is rising`, 4200); paintChips(); audio.click(392, 0.6, 'sine');
+}
+let fly = null;
+function flyTo(p, dist) { const d = camera.position.clone().sub(controls.target).setY(0).normalize(); fly = { t: 0, a: camera.position.clone(), b: p.clone().addScaledVector(d, dist * 0.82).setY(dist * 0.55), ta: controls.target.clone(), tb: p.clone() }; }
+function flyStep(dt) { if (!fly) return; fly.t = Math.min(1, fly.t + dt / 2.6); const e = fly.t * fly.t * (3 - 2 * fly.t); camera.position.lerpVectors(fly.a, fly.b, e); controls.target.lerpVectors(fly.ta, fly.tb, e); if (fly.t >= 1) fly = null; }
+canvas.addEventListener('pointerdown', () => (fly = null)); canvas.addEventListener('wheel', () => (fly = null), { passive: true });
+const chips = {};
+for (const isl of ISLANDS) if (near.list[isl.id]) { const b = document.createElement('button'); b.className = 'isl-chip'; b.onclick = () => islandSheet(isl); $('chips').appendChild(b); chips[isl.id] = b; }
+function paintChips() { for (const isl of ISLANDS) if (chips[isl.id]) { const o = owned.has(isl.id); chips[isl.id].textContent = `${o ? '🌉' : '🔒'} ${isl.name}`; chips[isl.id].classList.toggle('owned', o); } }
+paintChips(); owned.forEach(id => near.open(id, true));
+const chipP = new THREE.Vector3();
+function placeChips() {
+  for (const [id, b] of Object.entries(chips)) {
+    chipP.copy(near.list[id].pos).setY(17).project(camera); const x = (chipP.x + 1) / 2 * innerWidth, y = (1 - chipP.y) / 2 * innerHeight, on = started && chipP.z < 1 && x > 40 && x < innerWidth - 40 && y > 80 && y < innerHeight - 190;
+    b.style.opacity = on ? 1 : 0; b.style.pointerEvents = on && tool === 'look' ? 'auto' : 'none'; if (on) b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  }
+}
+function islandSheet(isl) {
+  const o = owned.has(isl.id); $('isl-img').src = isl.img; $('isl-name').textContent = isl.name; $('isl-desc').textContent = isl.desc;
+  $('isl-note').textContent = o ? 'The bridge is open and villagers walk across it.' : 'Unlock it with the Island Pass, coming soon. A bridge will then rise from the sea and join it to your island.';
+  $('isl-go').onclick = () => { $('islsheet').classList.add('hidden'); flyTo(near.list[isl.id].pos, 52); }; $('islsheet').classList.remove('hidden');
+}
+$('isl-close').onclick = () => $('islsheet').classList.add('hidden');
+$('btn-home').onclick = () => flyTo(new THREE.Vector3(0, 0.6, 0), 42);
+
 function startScreen() {
   const row = $('islands'); row.innerHTML = '';
   for (const isl of ISLANDS) {
@@ -590,7 +622,7 @@ addEventListener('resize', () => {
 const clock3 = new THREE.Clock();
 let elapsed = 0, hudT = 0, intro = -1;
 const sunTint = new THREE.Color(), sunScreen = new THREE.Vector3(), introFrom = new THREE.Vector3(70, 60, 95), introTo = new THREE.Vector3(18, 22, 28);
-window.__tidetown = { frame: d => frame(d), city, world, hl, env, flow, select, ghostAt, tilePos, camera, controls, settings, applyQuality, setTool: k => pickTool(k), setHour: h => { city.s.hour = h; }, begin, render: () => frame(0), terraform: (op, x, z, r, t) => { world.terraform(op, x, z, r, 1, t, world.heightAt(x, z), city.locked); city.settle(); }, plan, plotFor, pickPoint, placeAt: (type, i, j, o) => city.place(type, i, j, o), snapshot: () => snapshot(), renderer, composer };
+window.__tidetown = { near, unlockIsland, flyTo, frame: d => frame(d), city, world, hl, env, flow, select, ghostAt, tilePos, camera, controls, settings, applyQuality, setTool: k => pickTool(k), setHour: h => { city.s.hour = h; }, begin, render: () => frame(0), terraform: (op, x, z, r, t) => { world.terraform(op, x, z, r, 1, t, world.heightAt(x, z), city.locked); city.settle(); }, plan, plotFor, pickPoint, placeAt: (type, i, j, o) => city.place(type, i, j, o), snapshot: () => snapshot(), renderer, composer };
 function frame(dtIn) {
   const raw = dtIn ?? clock3.getDelta(), dt = Math.min(raw, 0.05); frameN++;
   if (dtIn === undefined) keepSmooth(raw);
@@ -604,6 +636,8 @@ function frame(dtIn) {
   flow.setRain(env.st.rain);
   flow.update(dt);
   petals.update(dt);
+  near.update(dt); placeChips();
+  $('btn-home').classList.toggle('show', started && Math.hypot(controls.target.x, controls.target.z) > 48);
   updatePonds(dt);
   const night = world.state.night;
   setNight(night);
@@ -632,7 +666,7 @@ function frame(dtIn) {
     camera.position.lerpVectors(camera.position.clone(), introTo, e * 0.12 + 0.02); controls.target.lerp(new THREE.Vector3(0, 0.6, 0), 0.08);
     controls.update();
   } else {
-    cameraKeys(dt); clampPan(); controls.update();
+    flyStep(dt); cameraKeys(dt); if (!fly) clampPan(); controls.update();
   }
   if ((hudT += dt) > 0.25) { hudT = 0; hud(); }
   composer.render();

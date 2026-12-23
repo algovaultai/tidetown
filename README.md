@@ -20,6 +20,7 @@ Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and
 - **Penthouse towers, offices and shopping streets:** pick the plot by dragging and the floors with a slider
 - **City services:** schools, police, fire stations, hospitals and post offices that reach homes along the roads
 - **Working logistics:** post vans bring mail, depot vans restock shops, trains run between joined stations, planes land at the airport
+- **Islands on the horizon:** four other islands stand in the sea around yours. When one is unlocked, a bridge rises and villagers walk across. Preview while developing with `?unlock=lantern,frost,bamboo,ember`
 - **Ten town levels:** earn experience, open new buildings and collect rewards. Well served homes earn up to three stars
 
 - **Build a village:** houses, ryokan inns, tea houses, markets and wooden docks, joined by stone paths you drag out in one line
