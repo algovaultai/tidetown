@@ -12,5 +12,6 @@ export function createMoods(root) {
         if (vM < 0.5) ink = max(ink, (1.0 - smoothstep(0.05, 0.09, abs(p.y - 0.36 - abs(p.x) * 0.42 + 0.0))) * step(0.14, abs(p.x)) * (1.0 - smoothstep(0.52, 0.58, abs(p.x))));
         c = mix(c, vec3(0.13, 0.08, 0.06), ink); c = mix(vec3(1.0), c, 1.0 - smoothstep(0.86, 0.9, r)); gl_FragColor = vec4(c * uL, vA * (1.0 - smoothstep(0.94, 1.0, r))); }` });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 9; root.add(mesh);
-  return { update(city, time, day, show) { m.uniforms.uT.value = time; m.uniforms.uL.value = 0.45 + day * 0.55; mesh.visible = show; if (!show) return; let n = 0; for (const w of city.walkers) { if (n >= M) break; const p = w.mesh.position; at.setXYZW(n++, p.x, p.y + 0.33, p.z, city.face(city.moodOf(city.homeOf(w)))); } g.instanceCount = n; at.needsUpdate = true; } };
+  const tall = m => (m.userData.tall ??= (m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox)).max.y);
+  return { update(city, time, day, show) { m.uniforms.uT.value = time; m.uniforms.uL.value = 0.45 + day * 0.55; mesh.visible = show; if (!show) return; let n = 0; for (const w of city.walkers) { if (n >= M) break; const p = w.mesh.position; at.setXYZW(n++, p.x, p.y + tall(w.mesh) + 0.1, p.z, city.face(city.moodOf(city.homeOf(w)))); } g.instanceCount = n; at.needsUpdate = true; } };
 }
