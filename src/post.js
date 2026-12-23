@@ -7,6 +7,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 // AO that ignores the ocean, sky, grass blades and anything see-through, so it stays clean and cheap.
 class SoftAO extends GTAOPass {
   constructor(scene, camera, w, h, hide) { super(scene, camera, w, h); this.hideList = hide; }
+  // shading is soft anyway, so it is worked out at half size
+  setSize(w, h) { super.setSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2))); }
   overrideVisibility() {
     super.overrideVisibility();
     this.hideList.forEach(o => (o.visible = false));

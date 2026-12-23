@@ -103,6 +103,20 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const cine = createCinematic(); composer.addPass(cine);
+// Shadows and the sea's mirror image change slowly, so they are redrawn every few frames instead of every frame.
+renderer.shadowMap.autoUpdate = false;
+let frameN = 0;
+{ const mirror = world.water.onBeforeRender, skip = [world.grass.mesh, petals.mesh]; let last = -9;
+  world.water.onBeforeRender = (r, s, c) => { if (frameN - last < 2) return; last = frameN; const v = skip.map(o => o.visible); skip.forEach(o => (o.visible = false)); mirror(r, s, c); skip.forEach((o, k) => (o.visible = v[k])); }; }
+// If the computer cannot keep up, the picture is drawn slightly smaller until it can.
+let ratio = 1, slowT = 0, slowN = 0;
+const baseRatio = () => Math.min(window.devicePixelRatio, settings.quality === 'high' ? 2 : settings.quality === 'balanced' ? 1.5 : 1);
+function setRatio(v) { ratio = v; renderer.setPixelRatio(baseRatio() * v); composer.setPixelRatio(baseRatio() * v); }
+function keepSmooth(raw) {
+  if (document.hidden || raw > 0.4) return; slowT += raw; slowN++;
+  if (slowT < 2.5) return; const ms = (slowT / slowN) * 1000; slowT = slowN = 0;
+  if (ms > 23 && ratio > 0.5) setRatio(Math.max(0.5, ratio - 0.15));
+}
 function applyQuality() {
   const q = settings.quality;
   ao.enabled = q === 'high';
@@ -111,7 +125,7 @@ function applyQuality() {
   world.grass.setDensity(q === 'high' ? 1 : q === 'balanced' ? 0.55 : 0.25);
   world.sun.shadow.mapSize.set(q === 'low' ? 1024 : 2048, q === 'low' ? 1024 : 2048);
   if (world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, q === 'high' ? 2 : q === 'balanced' ? 1.5 : 1));
+  setRatio(1); renderer.shadowMap.needsUpdate = true;
   composer.setSize(innerWidth, innerHeight);
   cine.uniforms.uBlur.value = settings.tiltShift ? 1 : 0;
   lights.forEach((l, k) => (l.visible = q !== 'low' && k < (q === 'high' ? 8 : 4)));
@@ -577,7 +591,9 @@ let elapsed = 0, hudT = 0, intro = -1;
 const sunTint = new THREE.Color(), sunScreen = new THREE.Vector3(), introFrom = new THREE.Vector3(70, 60, 95), introTo = new THREE.Vector3(18, 22, 28);
 window.__tidetown = { frame: d => frame(d), city, world, hl, env, flow, select, ghostAt, tilePos, camera, controls, settings, applyQuality, setTool: k => pickTool(k), setHour: h => { city.s.hour = h; }, begin, render: () => frame(0), terraform: (op, x, z, r, t) => { world.terraform(op, x, z, r, 1, t, world.heightAt(x, z), city.locked); city.settle(); }, plan, plotFor, pickPoint, placeAt: (type, i, j, o) => city.place(type, i, j, o), snapshot: () => snapshot(), renderer, composer };
 function frame(dtIn) {
-  const dt = dtIn ?? Math.min(clock3.getDelta(), 0.05);
+  const raw = dtIn ?? clock3.getDelta(), dt = Math.min(raw, 0.05); frameN++;
+  if (dtIn === undefined) keepSmooth(raw);
+  if (frameN % 3 === 1) renderer.shadowMap.needsUpdate = true;
   elapsed += dt;
   const gm = started ? dt * speeds[speedI] : dt * 0.4;
   city.update(dt, gm, elapsed);
