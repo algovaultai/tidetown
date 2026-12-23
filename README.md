@@ -1,36 +1,42 @@
-# Tidetown: a free 3D island city builder for the browser
+# Tidetown: a calm sakura island builder for the browser
 
-Tidetown is an open source 3D city building game that runs in any web browser. You start with a small island in the ocean, lay roads, build homes, shops and offices, and watch your town grow while boats sail past and the sun sets over real reflective water. No download, no sign up.
+Tidetown is a free, open source 3D village builder that runs in any web browser. Name your island, lay stone paths, build houses, tea houses and temples, plant cherry trees, farm rice and dig stone, and reshape the land while water flows downhill. Live through spring blossom, green summer, red autumn and snowy winter, with rain, snow and starry nights. No download, no sign up needed.
 
 Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and AI.
 
-![Tidetown by day](docs/screenshot-day.jpg)
-![Tidetown at night](docs/screenshot-night.jpg)
-![Placing a building](docs/screenshot-build.jpg)
+![Spring day](docs/screenshot-day.jpg)
+![Lantern-lit night](docs/screenshot-night.jpg)
+![Autumn](docs/screenshot-autumn.jpg)
+![Winter snow](docs/screenshot-winter.jpg)
+![Terraforming with flowing water](docs/screenshot-terraform.jpg)
 
-## Features
+## What you can do
 
-- Procedural islands: every new island has its own coastline, beaches and hill
-- Realistic grass that sways in the wind, with lush and sun-dried patches
-- Glowing hologram previews, soft outlines and a selection card when you pick a building
-- Ocean water with live reflections, a real sky and a full day and night cycle
-- Night lights: windows, street lamps and car headlights glow after sunset
-- Roads that connect on their own, with traffic driving on them
-- Homes, apartments, shops, offices, parks, trees and piers
-- A simple economy: people move in, fill jobs and pay taxes every hour
-- Game speed 1x, 3x and 8x
-- Autosave in your browser
-- Works on desktop and mobile
+- **Build a village:** houses, ryokan inns, tea houses, markets and wooden docks, joined by stone paths you drag out in one line
+- **Grow nature:** sakura trees that grow in and bloom, zen gardens, koi ponds, torii gates and a temple made by a shape grammar
+- **Farm and mine:** vegetable fields and rice paddies grow in stages and are harvested for food; mines on hillsides dig stone
+- **Shape the land:** raise, lower, level and smooth brushes; place springs and watch water run downhill, pool in hollows and flood in from the sea
+- **Harmony:** homes near trees, gardens, ponds and temples are calmer, so more people move in. New buildings open as the village grows
+- **Seasons and weather:** spring, summer, autumn and winter change trees, grass and petals; rain wets every surface, snow settles on roofs
+- **Day and night:** lanterns light the paths with real warm light, stars and a moon come out, shooting stars now and then
+- **Start screen:** name your island; more islands are planned
+- **Settings:** mouse layout, invert zoom, edge scrolling, camera speed, graphics quality, tilt-shift, film grain, season, weather and sound
+- **Cloud saves (optional):** sign in with an email link to keep your island online
+
+## Graphics
+
+Procedural PBR textures with normal and roughness maps (wet puddles on stone), space colonization trees with instanced blossoms, subsurface scattering on petals, leaves and paper lanterns, Fresnel rim light, soft VSM shadows, ground-truth ambient occlusion, planar ocean reflections, refractive koi ponds with caustics, seabed caustics, height fog that glows toward the sun, god rays, emissive bloom, ACES filmic tone mapping and a cinematic pass with tilt-shift, grade, vignette and grain. Quality adjusts for phones.
 
 ## Controls
 
-| Action | Desktop | Mobile |
-| --- | --- | --- |
-| Build | Pick a tool, click a tile | Pick a tool, tap a tile |
-| Paint roads, trees, piers, remove | Click and drag | Tap and drag |
-| Rotate | Right drag (or left drag in Look) | One finger in Look |
-| Pan | Middle drag | Two fingers |
-| Zoom | Scroll | Pinch |
+| Action | Mouse | Keyboard | Touch |
+| --- | --- | --- | --- |
+| Build | Left click (drag for paths, trees, docks, terraform) | | Tap or drag |
+| Pan | Left drag in Look (Builder layout), middle drag | WASD or arrows | Two fingers |
+| Turn | Right drag | Q and E | One finger in Look |
+| Zoom | Scroll | R and F | Pinch |
+| Pause | | Space | |
+| Brush size | | [ and ] | Slider |
 
 ## Run it locally
 
@@ -41,21 +47,20 @@ npm run dev
 
 Build for production with `npm run build`. The output in `dist/` is a static site.
 
+## Cloud saves
+
+Cloud saves use [Supabase](https://supabase.com). Create a project, run `supabase/schema.sql` in its SQL editor, then put the project URL and anon key in `src/config.js`. In Authentication, set the site URL to where the game is hosted. Without a config, the game saves in the browser.
+
 ## Deploy
 
-Push to `main` and the included GitHub Actions workflow publishes the game to GitHub Pages. In the repo settings, set Pages to "GitHub Actions".
+Push to `main` and the GitHub Actions workflow publishes the game to GitHub Pages.
 
 ## Roadmap
 
-- More building types and landmarks
-- Power, water and happiness systems
-- Island Pass (optional, one-time purchase): extra islands, landmarks like the lighthouse and ferris wheel, more save slots and a photo mode
+- Island Pass (optional, one-time purchase): new islands, landmarks like the pagoda and golden hall, more save slots, photo mode
+- Festivals, trade boats and more crops
 
 The core game stays free and open source.
-
-## Tech
-
-three.js (Water, Sky, bloom), Vite, plain JavaScript. No backend.
 
 ## License
 

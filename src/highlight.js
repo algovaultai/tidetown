@@ -99,6 +99,19 @@ export function createHighlighter(scene, camera, composer, hide) {
   }
   const cursor = makeMarker(), selection = makeMarker();
 
+  // a line of tile markers, shown while dragging out a path
+  const lineMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: time },
+    vertexShader: `varying vec2 vUv; varying vec3 vCol; void main(){ vUv = uv; vCol = instanceColor; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform float uTime; varying vec2 vUv; varying vec3 vCol; void main(){ vec2 d = abs(vUv - 0.5) * 2.0; float e = max(d.x, d.y);
+      float a = 0.16 + 0.5 * smoothstep(0.86, 0.95, e) * (1.0 - smoothstep(0.97, 1.0, e)) + 0.05 * sin(uTime * 4.0 - vUv.x * 3.0);
+      gl_FragColor = vec4(vCol, a); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4,
+  });
+  const lineMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(TILE * 0.98, TILE * 0.98).rotateX(-Math.PI / 2), lineMat, 200);
+  lineMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(600), 3);
+  lineMesh.count = 0; lineMesh.renderOrder = 6; lineMesh.frustumCulled = false; scene.add(lineMesh);
+
   // hologram previews, built once per tool
   const holo = { ok: holoMaterial(COLORS.ok, time), bad: holoMaterial(COLORS.bad, time), remove: holoMaterial(COLORS.remove, time) };
   const previews = {}; let preview = null, overlay = null;
@@ -179,6 +192,13 @@ export function createHighlighter(scene, camera, composer, hide) {
       cursorOutline.selectedObjects = obj ? [obj] : [];
       cursorOutline.visibleEdgeColor.copy(COLORS.hover); cursorOutline.hiddenEdgeColor.set('#555555');
       cursorOutline.enabled = !!obj;
+    },
+    // list of {pos, ok}
+    line(list) {
+      const m = new THREE.Matrix4();
+      lineMesh.count = Math.min(200, list.length);
+      for (let k = 0; k < lineMesh.count; k++) { m.makeTranslation(list[k].pos.x, list[k].pos.y + 0.06, list[k].pos.z); lineMesh.setMatrixAt(k, m); lineMesh.setColorAt(k, list[k].ok ? COLORS.ok : COLORS.bad); }
+      lineMesh.instanceMatrix.needsUpdate = true; lineMesh.instanceColor.needsUpdate = true;
     },
     clearCursor() { clearPreview(); hideMarker(cursor); cursorOutline.enabled = false; cursorOutline.selectedObjects = []; },
     select(obj, pos) {
