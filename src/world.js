@@ -5,11 +5,11 @@ import { Water } from 'three/examples/jsm/objects/Water.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { detailTerrain, createGrass } from './grass.js';
 
-export const N = 56;          // tiles per side
+export const N = 80;          // tiles per side (56 before December 2026, see grow.js)
 export const TILE = 2;        // world units per tile
 export const LAND_Y = 1.0;    // height of the island's natural plateau
 export const HALF = (N * TILE) / 2;
-export const SIZE = N * TILE + 24;   // terrain mesh covers the map plus a sea margin
+export const SIZE = N * TILE + 36;   // terrain mesh covers the map plus a sea margin
 export const SEG = N * 4;            // terrain grid cells per side
 export const G = SEG + 1;            // terrain grid points per side
 export const STEP = SIZE / SEG;
@@ -40,13 +40,15 @@ export function tileToWorld(i, j) { return new THREE.Vector3(-HALF + (i + 0.5) *
 export function worldToTile(x, z) { return [Math.floor((x + HALF) / TILE), Math.floor((z + HALF) / TILE)]; }
 
 // The starting island: a ragged coast, a flat plateau to build on, and two hills.
+// from: an island that began on a smaller map keeps its hills and lagoon where they were. extra: hills added on its new land.
 // o: size 0.7..1.15, hills 0..5, height 0.4..1.3, coast 0.2..1.7 (how ragged), lagoon true/false
-export const SHAPE = { size: 1, hills: 2, height: 1, coast: 1, lagoon: false };
-export function makeShape(seed, opts) {
-  const o = { ...SHAPE, ...opts }, noise = makeNoise(seed), r = rng(seed + 7), R = HALF * 0.8 * o.size;
+export const SHAPE = { size: 1, hills: 3, height: 1, coast: 1, lagoon: false };
+export function makeShape(seed, opts, half = HALF) {
+  const o = { ...SHAPE, ...opts }, noise = makeNoise(seed), r = rng(seed + 7), R = half * 0.8 * o.size, Q = o.from ? o.from * TILE * 0.4 * o.size : R;
   const hills = [];
-  for (let k = 0; k < o.hills; k++) { const a = r() * Math.PI * 2 + k * 2.6, d = R * (0.42 + r() * 0.15); hills.push([Math.cos(a) * d, Math.sin(a) * d, R * (k ? 0.11 : 0.15), (k ? 4.5 : 7) * o.height]); }
-  const la = r() * Math.PI * 2, lx = Math.cos(la) * R * 0.34, lz = Math.sin(la) * R * 0.34, lr = R * 0.3;
+  for (let k = 0; k < o.hills; k++) { const a = r() * Math.PI * 2 + k * 2.6, d = Q * (0.42 + r() * 0.15); hills.push([Math.cos(a) * d, Math.sin(a) * d, Q * (k ? 0.11 : 0.15), (k ? 4.5 : 7) * o.height]); }
+  if (o.extra) hills.push(...o.extra);
+  const la = r() * Math.PI * 2, lx = Math.cos(la) * Q * 0.34, lz = Math.sin(la) * Q * 0.34, lr = Q * 0.3;
   const shape = (x, z) => { const d = Math.hypot(x, z) / R, a = Math.atan2(z, x); return 1 - d + (noise(Math.cos(a) * 1.3 + 3, Math.sin(a) * 1.3 + 3, 3) * 0.55 + noise(x * 0.05, z * 0.05, 3) * 0.12) * o.coast; };
   const hill = (x, z) => { let h = 0; for (const [hx, hz, w, top] of hills) { const g = Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (2 * w * w)); h = Math.max(h, g * (top + noise(x * 0.15, z * 0.15, 3) * 3)); } return h; };
   const land = (x, z) => {
@@ -222,12 +224,12 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
   const sun = new THREE.DirectionalLight(0xffffff, 2.6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const sc = sun.shadow.camera; sc.left = -HALF - 6; sc.right = HALF + 6; sc.top = HALF + 6; sc.bottom = -HALF - 6; sc.near = 1; sc.far = 320;
+  const sc = sun.shadow.camera; sc.left = -HALF - 6; sc.right = HALF + 6; sc.top = HALF + 6; sc.bottom = -HALF - 6; sc.near = 1; sc.far = 340;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 7; sun.shadow.blurSamples = 16;
   scene.add(sun, sun.target);
   const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x4a5a3a, 0.6);
   scene.add(hemi);
-  scene.fog = new THREE.FogExp2(0xd6dde6, 0.0036);
+  scene.fog = new THREE.FogExp2(0xd6dde6, 0.0028);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene(), envSky = new Sky();
@@ -236,6 +238,13 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
 
   const sunDir = new THREE.Vector3(), fogDay = new THREE.Color(0xd6dde6), fogDusk = new THREE.Color(0xf0b9a6), fogNight = new THREE.Color(0x0c1a2b), fogStorm = new THREE.Color(0x8d98a3);
   const state = { night: 0, day: 1, sunDir, cloud: 0 };
+
+  // Shadows cover the part of the island you are looking at, so they stay as sharp as on a smaller map.
+  function focusShadows(x, z, dist) {
+    const full = HALF + 6, h = Math.min(full, 62 + 8 * Math.round(THREE.MathUtils.clamp((dist - 60) / 25, 0, 4))), lim = full - h, snap = v => Math.round(THREE.MathUtils.clamp(v, -lim, lim) / 4) * 4;
+    sun.target.position.set(snap(x), 0, snap(z));
+    if (sc.right !== h) { sc.left = sc.bottom = -h; sc.right = sc.top = h; sc.updateProjectionMatrix(); }
+  }
 
   // hour: 0..24. cloud: 0 clear .. 1 overcast (rain and snow). Sun rises at 6, sets at 18.
   function setTime(hour, cloud = 0) {
@@ -252,7 +261,7 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
     su.turbidity.value = THREE.MathUtils.lerp(4 + dusk * 6, 18, cloud);
     su.mieCoefficient.value = THREE.MathUtils.lerp(0.004, 0.02, cloud);
     const lightDir = elev > -0.05 ? sunDir : new THREE.Vector3(-sunDir.x, 0.8, -sunDir.z).normalize();
-    sun.position.copy(lightDir).multiplyScalar(170);
+    sun.position.copy(lightDir).multiplyScalar(170).add(sun.target.position);
     sun.color.setHSL(elev > -0.05 ? 0.09 + day * 0.04 : 0.6, (elev > -0.05 ? 0.6 - day * 0.45 : 0.4) * (1 - cloud * 0.7), elev > -0.05 ? 0.75 : 0.7);
     sun.intensity = (elev > -0.05 ? 0.5 + day * 3.9 : 0.75) * (1 - cloud * 0.72);
     sun.shadow.radius = 4 + cloud * 14;
@@ -260,7 +269,7 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
     hemi.color.setHSL(0.58, 0.5 * (1 - cloud * 0.6), 0.55 + day * 0.25);
     renderer.toneMappingExposure = 0.55 + day * 0.1 - cloud * 0.04;
     scene.fog.color.copy(fogNight).lerp(fogDay, day).lerp(fogDusk, dusk * 0.6).lerp(fogStorm.clone().multiplyScalar(0.3 + day * 0.7), cloud * 0.75);
-    scene.fog.density = 0.0036 + cloud * 0.0042;
+    scene.fog.density = 0.0028 + cloud * 0.0036;
     water.material.uniforms.sunDirection.value.copy(lightDir);
     water.material.uniforms.sunColor.value.copy(sun.color).multiplyScalar((day * 0.9 + 0.1) * (1 - cloud * 0.7));
     water.material.uniforms.waterColor.value.setHex(0x0e5a62).lerp(new THREE.Color(0x3d5258), cloud * 0.6).lerp(new THREE.Color(0x03111c), state.night);
@@ -334,7 +343,7 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
 
   return {
     kinds, tileY, H, H0, heightAt, terrain, grass, water, sky, sun, state, night,
-    setTime, terraform, flatten, commitTerrain, heightTex,
+    setTime, focusShadows, terraform, flatten, commitTerrain, heightTex,
     update(dt, camera) {
       water.material.uniforms.time.value += dt * (0.6 + state.cloud * 0.8);
       grass.update(dt);

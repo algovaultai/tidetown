@@ -19,6 +19,7 @@ import { createFlow } from './flow.js';
 import { createEnv, SEASONS } from './env.js';
 import { createAudio } from './audio.js';
 import { createCloud } from './cloud.js';
+import { growSave } from './grow.js';
 import { createNeighbours } from './neighbours.js';
 import { PASS, PERKS, hasPass, previewIslands } from './pass.js';
 
@@ -47,11 +48,11 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.3, 7000);
-camera.position.set(60, 55, 80);
+camera.position.set(74, 66, 96);
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.minDistance = 6; controls.maxDistance = 170;
+controls.minDistance = 6; controls.maxDistance = 235;
 controls.maxPolarAngle = Math.PI * 0.46; controls.minPolarAngle = 0.12;
 controls.screenSpacePanning = false;
 controls.zoomSpeed = 1.1;
@@ -60,20 +61,27 @@ controls.zoomSpeed = 1.1;
 const params0 = new URLSearchParams(location.search);
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem(SLOT_KEY) || 'null'); } catch { saved = null; }
-let oldSave = false;
+let oldSave = false, grown = null;
 if (params0.get('test')) saved = null;
-if (saved && saved.n !== N) { oldSave = true; saved = null; }
 const params = new URLSearchParams(location.search);
-const seed = saved?.seed ?? (Number(params.get('seed')) || Math.floor(Math.random() * 1e9));
 const decodeHeights = s => { try { const bin = atob(s), a = new Int16Array(bin.length / 2); for (let i = 0; i < a.length; i++) a[i] = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8); return Float32Array.from(a, v => v / 400); } catch { return null; } };
 // Reshaped land is saved as the difference from the original island: "count of unchanged points, then changed values".
 const encodeDiff = (H, H0) => { const out = []; let k = 0; while (k < H.length) { let z = 0; while (k < H.length && Math.abs(H[k] - H0[k]) < 0.002) { z++; k++; } const run = []; while (k < H.length && Math.abs(H[k] - H0[k]) >= 0.002) run.push(Math.round((H[k++] - H0[k - 1]) * 200).toString(36)); out.push(z.toString(36) + (run.length ? ',' + run.join(',') : '')); } return 'd:' + out.join(';'); };
 const decodeDiff = (t, H0) => { try { const H = H0.slice(); let k = 0; for (const part of t.slice(2).split(';')) { const [z, ...run] = part.split(','); k += parseInt(z, 36) || 0; for (const v of run) { H[k] = H0[k] + parseInt(v, 36) / 200; k++; } } return H; } catch { return null; } };
 
+if (saved && saved.n === 56) { store.set('tidetown.backup56.' + SLOT_KEY.slice(9), JSON.stringify(saved)); grown = growSave(saved, (t, H0) => (t.startsWith('d:') ? decodeDiff(t, H0) : decodeHeights(t))); saved = grown.data; }
+else if (saved && saved.n !== N) { oldSave = true; saved = null; }
+const seed = saved?.seed ?? (Number(params0.get('seed')) || Math.floor(Math.random() * 1e9));
+
 if (hasPass) for (const k of ['pagoda', 'pavilion']) TYPES[k].locked = false;
 warmSakura();
-const world = createWorld(renderer, scene, seed, saved?.heights ? (saved.heights.startsWith('d:') ? H0 => decodeDiff(saved.heights, H0) : decodeHeights(saved.heights)) : null, saved?.shape);
-let terraformed = !!saved?.heights;
+const world = createWorld(renderer, scene, seed, grown ? grown.heights : saved?.heights ? (saved.heights.startsWith('d:') ? H0 => decodeDiff(saved.heights, H0) : decodeHeights(saved.heights)) : null, saved?.shape);
+if (grown) { // settle the ground under every building at the height it stood on
+  const list = (saved.tiles || []).filter(t => t[12] !== undefined && !['road', 'street', 'rail'].includes(t[1])), taken = new Set(); for (const [k, , , , w, d] of list) for (let b = 0; b < (d || 1); b++) for (let a = 0; a < (w || 1); a++) taken.add(k + b * N + a);
+  for (const t of list) { const p = tileToWorld(t[0] % N, (t[0] / N) | 0); world.flatten(p.x - 1, p.z - 1, p.x - 1 + (t[4] || 1) * TILE, p.z - 1 + (t[5] || 1) * TILE, t[12], (i, j) => taken.has(j * N + i)); }
+  world.commitTerrain();
+}
+let terraformed = !!saved?.heights || !!grown;
 let islandName = saved?.name || 'Sakura Isle';
 const env = createEnv(scene);
 env.st.override.season = settings.season; env.st.override.weather = settings.weather;
@@ -476,6 +484,7 @@ const tipEl = $('tooltip');
 function tip(text, e) { if (!text || isTouch) { tipEl.style.opacity = 0; return; } tipEl.textContent = text; tipEl.style.left = e.clientX + 'px'; tipEl.style.top = e.clientY + 'px'; tipEl.style.opacity = 1; }
 let toastT = 0;
 function toast(text, ms = 1900) { const t = $('toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
+const tellGrown = () => { if (!grown) return; const g = grown; grown = null; setTimeout(() => toast(`${islandName} just got twice as big. There is new land all around your town${g.docks ? ', and your old docks were refunded' : ''}`, 6000), 1200); };
 if (oldSave) setTimeout(() => toast('Tidetown got a big update, so your island starts fresh', 4200), 1500);
 
 const speeds = [1, 3, 8, 0]; let speedI = 0;
@@ -626,7 +635,7 @@ const ISLANDS = [
 const owned = new Set((params.get('unlock') || '').split(',').filter(id => near.list[id]));
 if (hasPass) Object.keys(near.list).forEach(id => owned.add(id));
 function unlockIsland(id) { // call this after a purchase
-  owned.add(id); near.open(id); const o = near.list[id]; flyTo(o.dir.clone().multiplyScalar(62), 46); toast(`The bridge to ${ISLANDS.find(x => x.id === id).name} is rising`, 4200); paintChips(); audio.click(392, 0.6, 'sine');
+  owned.add(id); near.open(id); const o = near.list[id]; flyTo(o.dir.clone().multiplyScalar(HALF + 14), 54); toast(`The bridge to ${ISLANDS.find(x => x.id === id).name} is rising`, 4200); paintChips(); audio.click(392, 0.6, 'sine');
 }
 let fly = null;
 function flyTo(p, dist) { const d = camera.position.clone().sub(controls.target).setY(0).normalize(); fly = { t: 0, a: camera.position.clone(), b: p.clone().addScaledVector(d, dist * 0.82).setY(dist * 0.55), ta: controls.target.clone(), tb: p.clone() }; }
@@ -654,12 +663,12 @@ function islandSheet(isl) {
 }
 for (const isl of ISLANDS) if (near.list[isl.id]) { const b = document.createElement('button'); b.className = 'btn small ghost'; b.textContent = isl.name; b.onclick = () => { $('menu').classList.add('hidden'); flyTo(near.list[isl.id].pos, 52); }; $('visit').appendChild(b); }
 $('isl-close').onclick = () => $('islsheet').classList.add('hidden');
-$('btn-home').onclick = () => flyTo(new THREE.Vector3(0, 0.6, 0), 42);
+$('btn-home').onclick = () => flyTo(new THREE.Vector3(0, 0.6, 0), 52);
 
 // ---------- title screen ----------
 function titleScreen() {
-  $('t-continue').style.display = saved ? '' : 'none'; $('t-continue').querySelector('span').textContent = 'Continue'; $('t-continue').querySelector('small').textContent = saved ? `${islandName} · Day ${city.s.day} · ${Math.floor(city.s.people)} people` : '';
-  $('t-play').querySelector('span').textContent = saved ? 'New island' : 'Start game'; $('title').classList.remove('hidden');
+  $('t-continue').style.display = saved ? '' : 'none'; $('t-continue').querySelector('small').textContent = saved ? `${islandName} · Day ${city.s.day} · ${Math.floor(city.s.people)} people` : '';
+  $('t-menu').classList.toggle('has-save', !!saved); $('t-play').setAttribute('aria-label', saved ? 'New island' : 'Start game'); $('title').classList.remove('hidden');
 }
 $('t-continue').onclick = () => { $('island-name').value = islandName; begin(); };
 $('t-play').onclick = () => openSelect();
@@ -689,7 +698,7 @@ function openSelect() {
 function begin() {
   islandName = ($('island-name').value || 'Sakura Isle').trim().slice(0, 32);
   $('brand').textContent = islandName;
-  closeSheet('start'); $('title').classList.add('hidden'); camera.clearViewOffset();
+  closeSheet('start'); $('title').classList.add('hidden'); camera.clearViewOffset(); tellGrown();
   document.body.classList.add('playing');
   started = true; intro = 0;
   audio.unlock(); audio.set(settings.sound, settings.volume);
@@ -717,13 +726,14 @@ function frame(dtIn) {
   const gm = started ? dt * speeds[speedI] : dt * 0.4;
   city.update(dt, gm, elapsed);
   env.update({ day: city.s.day, hour: city.s.hour, dtGame: gm / 60, dt, camera, target: controls.target, petals, maple: mapleMat });
+  world.focusShadows(controls.target.x, controls.target.z, camera.position.distanceTo(controls.target));
   world.setTime(started ? city.s.hour : 16.9, started ? env.st.cloud : 0); // golden hour behind the title
   world.update(dt, camera);
   flow.setRain(env.st.rain);
   flow.update(dt);
   petals.update(dt);
   near.update(dt); placeChips();
-  $('btn-home').classList.toggle('show', started && Math.hypot(controls.target.x, controls.target.z) > 48);
+  $('btn-home').classList.toggle('show', started && Math.hypot(controls.target.x, controls.target.z) > HALF * 0.9);
   updatePonds(dt);
   const night = world.state.night;
   setNight(night);

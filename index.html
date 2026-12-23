@@ -121,12 +121,12 @@
       <h1><img src="logo.webp" width="1200" height="415" alt="Tidetown" /></h1>
       <p class="t-sub">Build a town. Grow an island. Take your time.</p>
       <nav id="t-menu" aria-label="Main menu">
-        <button id="t-continue"><span>Continue</span><small></small></button>
-        <button id="t-play"><span>Start game</span></button>
-        <button id="t-worlds"><span>My worlds</span></button>
-        <button id="t-create"><span>Create an island</span></button>
-        <button id="t-pass" data-pass class="gold"><span>Island Pass</span><small>Lifetime access, $12</small></button>
-        <button id="t-settings"><span>Settings</span></button>
+        <button id="t-continue" class="plate gp"><span>Continue</span><small></small></button>
+        <button id="t-play" class="art" aria-label="Start game"><img src="ui/start.webp" width="651" height="200" alt="" /><span>New island</span></button>
+        <button id="t-worlds" class="art" aria-label="My worlds"><img src="ui/worlds.webp" width="454" height="148" alt="" /></button>
+        <button id="t-create" class="art" aria-label="Create an island"><img src="ui/create.webp" width="507" height="148" alt="" /></button>
+        <button id="t-settings" class="art" aria-label="Settings"><img src="ui/settings.webp" width="439" height="148" alt="" /></button>
+        <button id="t-pass" class="art" data-pass aria-label="Island Pass, lifetime access for $12"><img src="ui/pass.webp" width="850" height="478" alt="" /><small>Lifetime access, $12</small></button>
       </nav>
     </div>
     <p class="t-foot">An AlgoVault game. Free and open source.</p>
@@ -163,8 +163,9 @@
   </div></div>
 
   <div id="pass" class="sheet hidden"><div class="sheet-card wide passcard">
+    <img class="pass-hero" src="ui/pass.webp" width="850" height="478" alt="Island Pass" />
     <div class="pass-art"><img src="islands/lantern.jpg" alt="Lantern Atoll" /><img src="islands/frost.jpg" alt="Frost Peaks" /><img src="islands/bamboo.jpg" alt="Bamboo Reach" /><img src="islands/ember.jpg" alt="Ember Cove" /></div>
-    <h2>Island Pass</h2><p class="muted" id="pass-why"></p>
+    <p class="muted" id="pass-why"></p>
     <div class="pass-cost"><span id="pass-price">$12</span><div><b>USD, one payment. Lifetime access.</b><small id="pass-later"></small></div></div>
     <div id="pass-perks"></div>
     <div class="pass-foot"><button class="btn goldbtn" id="pass-buy"></button><p class="tiny" id="pass-note"></p></div>

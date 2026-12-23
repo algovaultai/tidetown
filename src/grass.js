@@ -93,12 +93,9 @@ export function createGrass(scene, heightTex) {
   const cols = []; for (const y of [0, 0, 0.5, 0.5, 1]) { const c = base.clone().lerp(tip, y); cols.push(c.r, c.g, c.b); }
   blade.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
 
-  const COUNT = 120000, pos = new Float32Array(COUNT * 2), data = new Float32Array(COUNT * 4);
-  const ext = HALF * 0.95;
+  const COUNT = 140000, pos = new Float32Array(COUNT * 2), data = new Float32Array(COUNT * 4);
   for (let k = 0; k < COUNT; k++) {
-    let x, z;
-    do { x = (r() * 2 - 1) * ext; z = (r() * 2 - 1) * ext; } while (Math.hypot(x, z) > ext * 1.05);
-    pos[k * 2] = x; pos[k * 2 + 1] = z;
+    pos[k * 2] = r() * 126; pos[k * 2 + 1] = r() * 126; // one patch that repeats, always centred on the camera
     const tall = r();
     data.set([r() * Math.PI, 0.13 + tall * tall * 0.26, r() * 6.28, r()], k * 4);
   }
@@ -124,22 +121,23 @@ export function createGrass(scene, heightTex) {
         float hAt(vec2 p){ return texture2D(uHeight, (p + uSize * 0.5) / uSize).r; }`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <begin_vertex>', `
-        float gy = hAt(iPos);
-        float sl = length(vec2(hAt(iPos + vec2(uStep, 0.0)) - hAt(iPos - vec2(uStep, 0.0)), hAt(iPos + vec2(0.0, uStep)) - hAt(iPos - vec2(0.0, uStep)))) / (2.0 * uStep);
+        vec2 gp = mod(iPos - cameraPosition.xz + 63.0, 126.0) - 63.0 + cameraPosition.xz;
+        float gy = hAt(gp);
+        float sl = length(vec2(hAt(gp + vec2(uStep, 0.0)) - hAt(gp - vec2(uStep, 0.0)), hAt(gp + vec2(0.0, uStep)) - hAt(gp - vec2(0.0, uStep)))) / (2.0 * uStep);
         vec3 p = position;
         float h = iData.y * (1.0 - uSnow * 0.75);
         p.x *= 0.07 * (0.7 + iData.w * 0.6);
         p.y *= h;
         float c = cos(iData.x), s = sin(iData.x);
         p = vec3(c * p.x, p.y, s * p.x);
-        float gust = sin(uTime * 1.6 + iPos.x * 0.32 + iPos.y * 0.21 + iData.z) * 0.55 + sin(uTime * 0.7 + iPos.x * 0.09 - iPos.y * 0.05) * 0.45;
+        float gust = sin(uTime * 1.6 + gp.x * 0.32 + gp.y * 0.21 + iData.z) * 0.55 + sin(uTime * 0.7 + gp.x * 0.09 - gp.y * 0.05) * 0.45;
         float bend = position.y * position.y * h * (0.35 + 0.45 * gust);
         p.x += bend * 0.8; p.z += bend * 0.45; p.y -= bend * bend * 0.6;
-        float occ = texture2D(uOcc, (iPos + uHalf) / uWorld).r;
-        float camD = length(cameraPosition.xz - iPos);
+        float occ = texture2D(uOcc, (gp + uHalf) / uWorld).r;
+        float camD = length(cameraPosition.xz - gp);
         float keep = (1.0 - smoothstep(38.0, 62.0, camD)) * (1.0 - occ) * step(0.55, gy) * (1.0 - smoothstep(0.55, 0.8, sl)) * (1.0 - smoothstep(6.0, 7.0, gy));
         p *= keep;
-        vec3 transformed = p + vec3(iPos.x, gy - 0.01, iPos.y);`)
+        vec3 transformed = p + vec3(gp.x, gy - 0.01, gp.y);`)
       .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= (0.78 + iData.w * 0.42) * uGrassTint;');
     // light every blade like the ground it grows from, from both sides
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');

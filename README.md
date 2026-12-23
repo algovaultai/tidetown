@@ -77,3 +77,4 @@ The core game stays free and open source.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+- Lettering on the title screen: Libre Caslon Text, SIL Open Font License

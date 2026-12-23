@@ -1,13 +1,13 @@
 // The other islands. All four stand in the sea around yours, each with its own land, plants and homes.
 // When one is unlocked, a long arched bridge rises out of the water and joins it to your island.
 import * as THREE from 'three';
-import { rng, makeNoise } from './world.js';
+import { HALF, rng, makeNoise } from './world.js';
 import { enhance, std } from './look.js';
 import { M, box, cyl, glowMats, stoneLantern } from './temple.js';
 import { makeCar } from './buildings.js';
 import { bake, mat, hip, gable, palm, shadeTree, bush, winLit, poolWater, leaf, at } from './arch.js';
 
-const DIST = 112, R = 25;
+const DIST = HALF + 72, R = 25;
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep;
 const C = h => new THREE.Color(h);
 
@@ -103,7 +103,7 @@ export function createNeighbours(scene, world) {
   });
   // Raises the bridge to an island. instant: no animation (when a game with the bridge is loaded).
   function open(id, instant) {
-    const o = list[id]; if (!o || o.bridge) return; let s = 20; for (let q = 20; q < 62; q += 0.5) if (world.heightAt(o.dir.x * q, o.dir.z * q) > 0.35) s = q; s -= 2.5; let e = R; for (let q = 4; q < R; q += 0.4) if (o.h(0, q) > 0.35) e = q; e -= 2;
+    const o = list[id]; if (!o || o.bridge) return; let s = 20; for (let q = 20; q < HALF * 1.12; q += 0.5) if (world.heightAt(o.dir.x * q, o.dir.z * q) > 0.35) s = q; s -= 2.5; let e = R; for (let q = 4; q < R; q += 0.4) if (o.h(0, q) > 0.35) e = q; e -= 2;
     const a = o.dir.clone().multiplyScalar(s), b = o.dir.clone().multiplyScalar(DIST - e); a.y = Math.max(0.5, world.heightAt(a.x, a.z)); b.y = Math.max(0.5, o.h(0, e)); o.bridge = makeBridge(a, b); o.rise = instant ? 1 : 0; o.bridge.g.position.y = instant ? 0 : -11; root.add(o.bridge.g);
     const r = rng(17 + id.length); for (let k = 0; k < 6; k++) { const m = bake(makeCar(r)); m.scale.setScalar(1.15); m.visible = false; root.add(m); o.folk.push({ m, t: r(), sp: (0.55 + r() * 0.35) * (k % 2 ? 1 : -1) / o.bridge.L, s: k % 2 ? 0.45 : -0.45 }); }
   }

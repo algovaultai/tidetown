@@ -195,10 +195,9 @@ button:focus-visible, .island:focus-visible, input:focus-visible, select:focus-v
 /* title screen */
 #title { position: fixed; inset: 0; z-index: 14; display: flex; align-items: center; padding: 32px clamp(24px, 7vw, 110px); background: linear-gradient(90deg, rgba(7,16,27,.82) 0%, rgba(7,16,27,.5) 32%, rgba(7,16,27,0) 62%); transition: opacity .5s; } #title.hidden { display: none; }
 #title h1 { margin: 10px 0 0; font-size: clamp(50px, 7.6vw, 100px); line-height: .98; font-weight: 800; letter-spacing: -.03em; text-shadow: 0 4px 40px rgba(0,0,0,.35); } .t-sub { margin: 12px 0 30px; font-size: 17px; color: rgba(244,248,251,.86); }
-#t-menu { display: flex; flex-direction: column; align-items: flex-start; } #t-menu button { appearance: none; border: 0; background: none; color: var(--ink); font-family: inherit; text-align: left; padding: 9px 18px 9px 0; cursor: pointer; border-radius: 8px; transition: transform .18s, color .18s; } #t-menu span { font-size: 25px; font-weight: 650; } #t-menu small { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; } #t-menu button:hover, #t-menu button:focus-visible { transform: translateX(10px); color: var(--accent); } #t-menu .gold span { color: var(--accent); }
 .t-foot { position: absolute; left: clamp(24px, 7vw, 110px); bottom: 14px; font-size: 12px; color: var(--muted); margin: 0; }
-@media (max-width: 900px) { #title { align-items: flex-end; padding-bottom: 54px; background: linear-gradient(0deg, rgba(7,16,27,.92) 0%, rgba(7,16,27,.66) 52%, rgba(7,16,27,0) 88%); } .t-sub { margin: 8px 0 16px; font-size: 15px; } #t-menu span { font-size: 21px; } #t-menu button { padding: 7px 14px 7px 0; } }
-@media (max-height: 640px) { #title h1 img { width: 270px; } .t-sub { margin: 6px 0 12px; } #t-menu span { font-size: 19px; } #t-menu button { padding: 5px 14px 5px 0; } }
+@media (max-width: 900px) { #title { align-items: flex-end; padding-bottom: 54px; background: linear-gradient(0deg, rgba(7,16,27,.92) 0%, rgba(7,16,27,.66) 52%, rgba(7,16,27,0) 88%); } .t-sub { margin: 8px 0 16px; font-size: 15px; } }
+@media (max-height: 640px) { #title h1 img { width: 270px; } .t-sub { margin: 6px 0 12px; } }
 /* island pass */
 .pass-art { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 16px; clear: both; } .pass-art img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; }
 .passcard h2 { font-size: 28px; } #pass-why { color: var(--accent); } .pass-cost { display: flex; align-items: center; gap: 16px; margin: 12px 0 6px; } #pass-price { font-size: 54px; font-weight: 800; letter-spacing: -.03em; line-height: 1; } .pass-cost b { font-size: 14.5px; font-weight: 600; } .pass-cost small { display: block; color: var(--accent); font-size: 13px; margin-top: 3px; }
@@ -208,7 +207,7 @@ button:focus-visible, .island:focus-visible, input:focus-visible, select:focus-v
 .own { display: grid; grid-template-columns: 190px 1fr; gap: 18px; } .own-map { display: flex; flex-direction: column; gap: 8px; } #map { width: 100%; aspect-ratio: 1; border-radius: 14px; display: block; } @media (max-width: 520px) { .own { grid-template-columns: 1fr; } #map { max-width: 210px; margin: 0 auto; } }
 /* photo mode */
 #photobar { position: fixed; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); display: none; gap: 8px; z-index: 12; } body.photo #photobar { display: flex; } body.photo :is(#hud, #dock, #chips, #btn-home, #opts, #brush, #selcard, #tooltip) { display: none !important; }
-@media (prefers-reduced-motion: reduce) { #t-menu button { transition: none; } #t-menu button:hover { transform: none; } }
+
 .own { grid-template-columns: 190px minmax(0, 1fr); } .own-set input[type=range] { min-width: 0; width: 100%; flex: 1; } .own-set .set { gap: 12px; } .own-set .namefield input { width: 100%; box-sizing: border-box; }
 @media (max-width: 520px) { .own { grid-template-columns: minmax(0, 1fr); } }
 .pass-art { padding-top: 10px; }
@@ -219,3 +218,29 @@ button:focus-visible, .island:focus-visible, input:focus-visible, select:focus-v
 @media (max-height: 640px) { #title h1 img { width: 270px; } }
 /* free start: name only */
 #start.free .start-card { width: min(440px, calc(100vw - 24px)); } #start.free #islands { display: none; } #start:not(.free) #start-pass { display: none; } #start.free .namefield span { display: none; }
+
+/* title buttons: Sreeraj's artwork. Continue and New island use his plates with live text */
+@font-face { font-family: 'Tide Caslon'; src: url('/caslon-bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+#title h1 img { width: clamp(300px, 36vw, 500px); }
+#t-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; width: 440px; align-items: center; }
+#t-menu button { appearance: none; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; font-family: 'Tide Caslon', Georgia, serif; font-weight: 700; text-transform: uppercase; border-radius: 999px; position: relative; transition: transform .16s ease-out, filter .16s ease-out; }
+#t-menu img { display: block; width: 100%; height: auto; } #t-menu button:hover, #t-menu button:focus-visible { transform: scale(1.035); filter: brightness(1.1); } #t-menu button:active { transform: scale(.98); filter: brightness(.94); }
+#t-continue, #t-menu:not(.has-save) #t-play { grid-column: 1 / -1; width: 350px; } #t-worlds, #t-create, #t-settings, .has-save #t-play { height: 68px; } #t-worlds img, #t-create img, #t-settings img { height: 100%; width: 100%; object-fit: fill; }
+#t-menu .plate.gp { aspect-ratio: 651 / 200; background: url('/ui/gold-play.webp') center / 100% 100% no-repeat; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-left: 112px !important; color: #2b1606; text-align: left; } .plate.gp span { font-size: 27px; line-height: 1.1; letter-spacing: .01em; } .plate.gp small { font: 600 12px/1.3 system-ui, sans-serif; text-transform: none; color: #4a2c0a; max-width: 205px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+#t-play span { display: none; } .has-save #t-play { background: url('/ui/navy.webp') center / 100% 100% no-repeat; } .has-save #t-play img { display: none; } .has-save #t-play span { display: block; color: #f3dcae; font-size: 18px; letter-spacing: .03em; text-shadow: 0 1px 2px rgba(0,0,0,.6); } .has-save #t-play span::before { content: '+'; color: #ffce72; font-size: 26px; margin-right: 10px; vertical-align: -2px; }
+#t-menu:not(.has-save) #t-settings { grid-column: 1 / -1; width: 214px; }
+#t-pass { position: fixed !important; right: clamp(16px, 4vw, 64px); bottom: 34px; width: clamp(260px, 29vw, 400px); border-radius: 24px !important; } #t-pass small { display: block; margin: -4px auto 0; font: 600 14px/1.3 system-ui, sans-serif; text-transform: none; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+@media (max-width: 900px) {
+  #title { padding: 20px 16px 40px; } .t-col { width: 100%; max-width: 420px; margin: 0 auto; } #title h1 { text-align: center; margin: 0; } #title h1 img { width: min(300px, 78vw); } .t-sub { text-align: center; } .t-foot { left: 0; right: 0; text-align: center; }
+  #t-menu { width: 100%; gap: 8px; } #t-continue, #t-menu:not(.has-save) #t-play { width: min(320px, 100%); justify-self: center; } .plate.gp { padding-left: 32% !important; } #t-worlds, #t-create, #t-settings, .has-save #t-play { height: 56px; } .has-save #t-play span { font-size: 15px; }
+  #t-pass { position: relative !important; right: auto; bottom: auto; grid-column: 1 / -1; order: -1; width: min(250px, 64vw); justify-self: center; } #t-menu:not(.has-save) #t-settings { justify-self: center; width: 180px; }
+}
+@media (max-height: 640px) and (min-width: 901px) { #title h1 img { width: 300px; } #t-continue, #t-menu:not(.has-save) #t-play { width: 270px; } .plate.gp { padding-left: 86px !important; } .plate.gp span { font-size: 21px; } #t-worlds, #t-create, #t-settings, .has-save #t-play { height: 54px; } #t-menu { width: 370px; } }
+@media (max-height: 700px) and (max-width: 900px) { #t-pass { width: 170px; } #title h1 img { width: 220px; } .t-sub { display: none; } }
+@media (max-height: 460px) { #title { align-items: center; padding: 10px 24px 24px; } .t-col { max-width: none; margin: 0; } #title h1 { text-align: left; } #title h1 img { width: 190px; } #t-menu { width: 330px; gap: 6px; } #t-continue, #t-menu:not(.has-save) #t-play { width: 220px; justify-self: start; } #t-worlds, #t-create, #t-settings, .has-save #t-play { height: 46px; } #t-pass { position: fixed !important; right: 20px; bottom: 30px; width: 230px; } }
+@media (prefers-reduced-motion: reduce) { #t-menu button { transition: none; } #t-menu button:hover, #t-menu button:focus-visible, #t-menu button:active { transform: none; } }
+/* pass page */
+.pass-hero { display: block; width: min(330px, 80%); height: auto; margin: -6px auto 12px; }
+#pass-buy { background: url('/ui/gold.webp') center / 100% 100% no-repeat; width: min(360px, 100%); aspect-ratio: 651 / 200; display: block; margin: 0 auto; border: 0; border-radius: 999px; box-shadow: none; font: 700 20px/1.1 'Tide Caslon', Georgia, serif; color: #2b1606; padding: 0 20px; } #pass-buy:hover { filter: brightness(1.08); } .pass-foot { padding-top: 8px; }
+@media (max-height: 760px) { #pass-buy { aspect-ratio: auto; height: 74px; width: 290px; font-size: 17px; } }
+@media (max-height: 460px) { #t-menu .plate.gp { padding-left: 70px !important; } #t-menu .plate.gp span { font-size: 17px; } #t-menu .plate.gp small { font-size: 10.5px; max-width: 130px; margin-top: 1px; } }
