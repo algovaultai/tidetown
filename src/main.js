@@ -29,7 +29,7 @@ import { createWild } from './wild.js';
 import { createFx } from './fx.js';
 import { thumbnail } from './thumbs.js';
 import { createNeighbours } from './neighbours.js';
-import { PASS, PERKS, hasPass, previewIslands, tester, testAsFree, setTestAsFree, leaveTester } from './pass.js';
+import { PASS, PERKS, hasPass, previewIslands, tester, testAsFree, setTestAsFree, leaveTester, testFree, setTestFree } from './pass.js';
 
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del: k => { try { localStorage.removeItem(k); } catch {} } };
 const SLOT_KEY = 'tidetown.' + (store.get('tidetown.active') || 'slot1'), SET_KEY = 'tidetown.settings';
@@ -203,8 +203,9 @@ catButton('bulldoze', 'Remove', ico('<path d="M4 7h16M9.500 7V4.500h5V7M6.500 7l
 function openPanel(k) { panelOpen = !!k; if (k) { cat = k; $('panel-name').textContent = CATS[k].name; renderTools(); } else if (tool !== 'look' && tool !== 'bulldoze') pickTool('look'); $('panel').classList.toggle('show', panelOpen); markCats(); }
 function markCats() { document.querySelectorAll('.cat').forEach(x => x.classList.toggle('active', x.dataset.cat === (panelOpen ? cat : tool))); }
 // Free build: nothing costs coins or stone and every building is open. Part of the Island Pass.
+if (testFree()) city.s.free = true;
 function paintFree() { $('free').classList.toggle('on', !!city.s.free); $('free').setAttribute('aria-checked', !!city.s.free); }
-$('free').onclick = () => { if (!hasPass) return openPass('Free build comes with the Island Pass.'); city.s.free = !city.s.free; paintFree(); renderTools(); hud(); toast(city.s.free ? 'Free build is on. Everything is open and costs nothing' : 'Free build is off. Coins and stone count again', 3000); };
+$('free').onclick = () => { if (!hasPass) return openPass('Free build comes with the Island Pass.'); city.s.free = !city.s.free; setTestFree(city.s.free); paintFree(); renderTools(); hud(); toast(city.s.free ? 'Free build is on. Everything is open and costs nothing' : 'Free build is off. Coins and stone count again', 3000); };
 $('panel-close').onclick = () => openPanel(null);
 // everything that floats above the bar follows its height
 new ResizeObserver(() => document.documentElement.style.setProperty('--dock', $('dock').offsetHeight + 'px')).observe($('dock'));

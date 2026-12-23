@@ -21,6 +21,9 @@ if (tester && given) mem.set('tidetown.tester', given);
 export const testAsFree = tester && mem.get('tidetown.testerfree') === '1';
 export const setTestAsFree = v => mem.set('tidetown.testerfree', v ? '1' : null);
 export const leaveTester = () => { mem.set('tidetown.tester', null); mem.set('tidetown.testerfree', null); };
+// Testers build for free from the start, on every island, until they switch it off themselves.
+export const testFree = () => openAll && mem.get('tidetown.testerpays') !== '1';
+export const setTestFree = on => { if (openAll) mem.set('tidetown.testerpays', on ? null : '1'); };
 // On your own computer (npm run dev) ?unlock=pass or ?unlock=frost,ember works too.
 const local = ['localhost', '127.0.0.1'].includes(location.hostname), unlock = local ? (new URLSearchParams(location.search).get('unlock') || '').split(',') : [];
 export const openAll = tester && !testAsFree;
