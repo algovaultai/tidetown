@@ -13,7 +13,7 @@
 <body>
   <canvas id="scene"></canvas>
 
-  <div id="loader"><div class="loader-mark">Tidetown</div><div class="loader-bar"><span></span></div></div>
+  <div id="loader"><img class="loader-mark" src="logo.webp" width="1200" height="415" alt="Tidetown" /><div class="loader-bar"><span></span></div></div>
 
   <header id="hud">
     <button id="btn-level" title="Town level"><b id="lv">1</b><span><i id="lvbar"></i></span></button>
@@ -118,8 +118,7 @@
 
   <div id="title" class="hidden">
     <div class="t-col">
-      <svg class="t-mark" viewBox="0 0 64 44" aria-hidden="true"><path d="M6 9 Q32 15 58 9 L59.500 14 Q32 20 4.500 14 Z M11 21 H53 V25 H11 Z M16 17 H21 V37 H16 Z M43 17 H48 V37 H43 Z M30 17 H34 V22 H30 Z"/><path class="wv" d="M2 40 q5 -5 10 0 t10 0 t10 0 t10 0 t10 0 t10 0"/></svg>
-      <h1>Tidetown</h1>
+      <h1><img src="logo.webp" width="1200" height="415" alt="Tidetown" /></h1>
       <p class="t-sub">Build a town. Grow an island. Take your time.</p>
       <nav id="t-menu" aria-label="Main menu">
         <button id="t-continue"><span>Continue</span><small></small></button>
@@ -135,11 +134,12 @@
 
   <div id="start" class="hidden">
     <div class="start-card">
-      <h2>Choose your island</h2>
+      <h2 id="start-title">Choose your island</h2>
       <div id="islands"></div>
       <label class="namefield"><span>Name your island</span><input id="island-name" maxlength="32" placeholder="Sakura Isle" /></label>
       <p class="muted" id="start-note"></p>
       <div class="row"><button class="btn" id="btn-start">Start</button></div>
+      <button class="passbar" id="start-pass"><span>🏝️</span><div><b>Choose a different island</b><small>Island selection comes with the Island Pass.</small></div></button>
     </div>
   </div>
 

@@ -672,7 +672,10 @@ addEventListener('keydown', e => { if (!started && !sheets().length && ['ArrowDo
 // ---------- choose an island ----------
 function openSelect() {
   const row = $('islands'); row.innerHTML = '';
-  for (const isl of ISLANDS) {
+  // Choosing an island is part of the Island Pass. The free game goes straight to naming its one island.
+  $('start').classList.toggle('free', !hasPass); $('start-title').textContent = hasPass ? 'Choose your island' : 'Name your island';
+  $('start-pass').onclick = () => openPass('Choosing your island comes with the Island Pass.');
+  for (const isl of hasPass ? ISLANDS : []) {
     const c = document.createElement('div'); c.className = 'island' + (isl.open ? ' open selected' : ' locked');
     c.innerHTML = `<div class="art" style="background:${isl.art}">${isl.img ? `<img src="${isl.img}" alt="${isl.name}" />` : ''}${isl.open ? '' : `<span class="lockbadge">${hasPass ? '🌉 Bridge open' : '🔒 Island Pass'}</span>`}</div><div class="iname">${isl.name}</div><div class="idesc">${isl.desc}</div>`;
     c.onclick = () => { if (!isl.open) hasPass ? toast(`Reach ${isl.name} by its bridge from your own island`, 3000) : openPass(`${isl.name} comes with the Island Pass.`); };

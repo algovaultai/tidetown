@@ -194,12 +194,11 @@ button:focus-visible, .island:focus-visible, input:focus-visible, select:focus-v
 .passbar { appearance: none; width: 100%; text-align: left; display: flex; gap: 12px; align-items: center; margin-top: 16px; padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(255,210,122,.45); background: rgba(255,210,122,.1); color: var(--ink); font-family: inherit; cursor: pointer; } .passbar span { font-size: 24px; } .passbar b { font-size: 15px; } .passbar small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 /* title screen */
 #title { position: fixed; inset: 0; z-index: 14; display: flex; align-items: center; padding: 32px clamp(24px, 7vw, 110px); background: linear-gradient(90deg, rgba(7,16,27,.82) 0%, rgba(7,16,27,.5) 32%, rgba(7,16,27,0) 62%); transition: opacity .5s; } #title.hidden { display: none; }
-.t-mark { width: 62px; height: auto; fill: #e2553b; display: block; } .t-mark .wv { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; }
 #title h1 { margin: 10px 0 0; font-size: clamp(50px, 7.6vw, 100px); line-height: .98; font-weight: 800; letter-spacing: -.03em; text-shadow: 0 4px 40px rgba(0,0,0,.35); } .t-sub { margin: 12px 0 30px; font-size: 17px; color: rgba(244,248,251,.86); }
 #t-menu { display: flex; flex-direction: column; align-items: flex-start; } #t-menu button { appearance: none; border: 0; background: none; color: var(--ink); font-family: inherit; text-align: left; padding: 9px 18px 9px 0; cursor: pointer; border-radius: 8px; transition: transform .18s, color .18s; } #t-menu span { font-size: 25px; font-weight: 650; } #t-menu small { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; } #t-menu button:hover, #t-menu button:focus-visible { transform: translateX(10px); color: var(--accent); } #t-menu .gold span { color: var(--accent); }
 .t-foot { position: absolute; left: clamp(24px, 7vw, 110px); bottom: 14px; font-size: 12px; color: var(--muted); margin: 0; }
 @media (max-width: 900px) { #title { align-items: flex-end; padding-bottom: 54px; background: linear-gradient(0deg, rgba(7,16,27,.92) 0%, rgba(7,16,27,.66) 52%, rgba(7,16,27,0) 88%); } .t-sub { margin: 8px 0 16px; font-size: 15px; } #t-menu span { font-size: 21px; } #t-menu button { padding: 7px 14px 7px 0; } }
-@media (max-height: 640px) { .t-mark { display: none; } #title h1 { font-size: 46px; } .t-sub { margin: 6px 0 12px; } #t-menu span { font-size: 19px; } #t-menu button { padding: 5px 14px 5px 0; } }
+@media (max-height: 640px) { #title h1 img { width: 270px; } .t-sub { margin: 6px 0 12px; } #t-menu span { font-size: 19px; } #t-menu button { padding: 5px 14px 5px 0; } }
 /* island pass */
 .pass-art { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 16px; clear: both; } .pass-art img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; }
 .passcard h2 { font-size: 28px; } #pass-why { color: var(--accent); } .pass-cost { display: flex; align-items: center; gap: 16px; margin: 12px 0 6px; } #pass-price { font-size: 54px; font-weight: 800; letter-spacing: -.03em; line-height: 1; } .pass-cost b { font-size: 14.5px; font-weight: 600; } .pass-cost small { display: block; color: var(--accent); font-size: 13px; margin-top: 3px; }
@@ -213,3 +212,10 @@ button:focus-visible, .island:focus-visible, input:focus-visible, select:focus-v
 .own { grid-template-columns: 190px minmax(0, 1fr); } .own-set input[type=range] { min-width: 0; width: 100%; flex: 1; } .own-set .set { gap: 12px; } .own-set .namefield input { width: 100%; box-sizing: border-box; }
 @media (max-width: 520px) { .own { grid-template-columns: minmax(0, 1fr); } }
 .pass-art { padding-top: 10px; }
+
+/* logo */
+#title h1 { margin: 0 0 0 -10px; line-height: 0; text-shadow: none; } #title h1 img { width: clamp(300px, 40vw, 560px); height: auto; filter: drop-shadow(0 10px 30px rgba(0,0,0,.4)); }
+.loader-mark { width: min(420px, 78vw); height: auto; margin: 0 auto; } #loader .loader-bar { margin: 0 auto; }
+@media (max-height: 640px) { #title h1 img { width: 270px; } }
+/* free start: name only */
+#start.free .start-card { width: min(440px, calc(100vw - 24px)); } #start.free #islands { display: none; } #start:not(.free) #start-pass { display: none; } #start.free .namefield span { display: none; }
