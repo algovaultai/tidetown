@@ -5,19 +5,19 @@ import { N, TILE, HALF, rng, makeNoise, worldToTile } from './world.js';
 import { theme } from './themes.js';
 import { enhance, std } from './look.js';
 import { bake, palm, leaf } from './arch.js';
-import { spruce, bamboo } from './neighbours.js';
-import { leafTree, leafBush, RED, GREEN } from './leaves.js';
+import { spruce } from './neighbours.js';
+import { leafTree, leafBush, leafBamboo, RED, GREEN } from './leaves.js';
 import { M, box, cyl, glowMats } from './temple.js';
-import { tex } from './textures.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // A boulder: a ball pushed in and out by layered noise, with moss (or snow) painted where it faces up.
-function rock(seed, color, moss) {
-  const g = new THREE.IcosahedronGeometry(1, 4), n = makeNoise(seed), p = g.attributes.position, v = new THREE.Vector3(), c = new Float32Array(p.count * 3), A = new THREE.Color(color), B = new THREE.Color(moss), k = new THREE.Color();
+function rock(seed, color, moss, detail) {
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, detail).deleteAttribute('normal').deleteAttribute('uv')), n = makeNoise(seed), p = g.attributes.position, v = new THREE.Vector3(), c = new Float32Array(p.count * 3), A = new THREE.Color(color), B = new THREE.Color(moss), k = new THREE.Color();
   const d = q => 1 + n(q.x * 1.3 + 4, q.y * 1.3 + q.z * 1.1, 2) * 0.75 + n(q.x * 3.4 + q.y * 2, q.z * 3.4 - q.y, 3) * 0.28;
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const f = d(v); v.multiplyScalar(f); v.y = v.y * 0.72 + 0.18; p.setXYZ(i, v.x, v.y, v.z); }
   g.computeVertexNormals(); const nm = g.attributes.normal;
   for (let i = 0; i < p.count; i++) { const up = THREE.MathUtils.smoothstep(nm.getY(i) + n(p.getX(i) * 4, p.getZ(i) * 4, 2) * 0.7, 0.45, 0.95); k.copy(A).multiplyScalar(0.72 + 0.4 * THREE.MathUtils.clamp(0.5 + n(p.getX(i) * 6, p.getY(i) * 6 + p.getZ(i) * 3, 3), 0, 1)).lerp(B, up * 0.8); c.set([k.r, k.g, k.b], i * 3); }
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); const m = new THREE.Mesh(g, (rock.mat ??= enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, normalMap: tex('concrete').normalMap, normalScale: new THREE.Vector2(0.8, 0.8) }), { key: 'rock', rim: 0.3 }))); const o = new THREE.Group(); o.add(m); m.castShadow = m.receiveShadow = true; o.userData.raw = true; return o;
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); const m = new THREE.Mesh(g, (rock.mat ??= enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, flatShading: true }), { key: 'rock', rim: 0.3 }))); const o = new THREE.Group(); o.add(m); m.castShadow = m.receiveShadow = true; o.userData.raw = true; return o;
 }
 function flowers(r, colors) {
   const g = new THREE.Group(), stem = leaf('#5f8f3c'); for (let k = 0; k < 7; k++) { const a = r() * 6.28, q = Math.sqrt(r()) * 0.34, h = 0.11 + r() * 0.12, x = Math.cos(a) * q, z = Math.sin(a) * q; g.add(cyl(0.004, 0.006, h, stem, x, 0, z, 4)); const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.026 + r() * 0.014, 0), leaf(colors[k % colors.length])); f.position.set(x, h, z); f.scale.y = 0.55; g.add(f); } return g;
@@ -33,7 +33,7 @@ const KINDS = {
   sakura: r => [[() => leafTree(r, GREEN), 260, green, [0.75, 1.35], 1, 1], [() => leafTree(r, { ...GREEN, h: 1.25, spread: 0.5, puff: 0.38 }), 160, green, [0.7, 1.2], 1, 1], [() => leafBush(r, GREEN), 260, green, [0.7, 1.5], 0, 1], [() => flowers(r, ['#f7b8cc', '#ffffff', '#f2d25a']), 420, land, [0.8, 1.6], 0, 1], [() => flowers(r, ['#8f9fe0', '#e6e0ff']), 260, land, [0.8, 1.5], 0, 1]],
   lantern: r => [[() => palm(r, 2.3), 190, (k, y) => y > 0.45 && k !== 'shallow' && k !== 'deep' && y < 5, [0.75, 1.3], 1, 0.5], [() => palm(r, 2.6), 130, green, [0.7, 1.2], 1, 0.5], [() => leafBush(r, GREEN), 260, green, [0.7, 1.6], 0, 1], [() => fern(r), 260, green, [1, 2], 0, 1], [() => flowers(r, ['#ff6a4a', '#ffb03a', '#ff8fa8']), 420, land, [1, 1.8], 0, 1], [lamp, 80, (k, y, x, z) => (k === 'shallow' || k === 'deep') && Math.hypot(x, z) < 46, [0.9, 1.4], 0, 0, 0]],
   frost: r => [[() => spruce(1.1), 340, (k, y) => (k === 'land' || k === 'hill') && y > 0.7 && y < 9, [0.7, 1.7], 1, 1], [() => spruce(1.3), 220, green, [0.7, 1.5], 1, 1], [() => leafBush(r, { colors: ['#6d8a7a', '#8aa396'], dark: '#5c7567' }), 120, green, [0.6, 1.2], 0, 1], [() => floe(r), 90, k => k === 'shallow', [0.6, 1.8], 0, 0, 0]],
-  bamboo: r => [[() => bamboo(r, 1), 190, green, [0.8, 1.45], 1, 1], [() => bamboo(r, 1.1), 170, green, [0.8, 1.4], 1, 1], [() => leafTree(r, { ...GREEN, colors: ['#4f8f3a', '#3f7a30', '#6ca548'] }), 110, green, [0.8, 1.2], 1, 1], [() => fern(r), 620, green, [1, 2.2], 0, 1], [() => leafBush(r, { ...GREEN, colors: ['#4f8f3a', '#3f7a30', '#7fb04e'] }), 260, green, [0.7, 1.4], 0, 1], [() => flowers(r, ['#ffffff', '#f3e9a0']), 260, land, [0.9, 1.5], 0, 1]],
+  bamboo: r => [[() => leafBamboo(r, 1), 180, green, [0.8, 1.45], 1, 1], [() => leafBamboo(r, 1.15), 150, green, [0.8, 1.4], 1, 1], [() => leafTree(r, { ...GREEN, colors: ['#4f8f3a', '#3f7a30', '#6ca548'] }), 110, green, [0.8, 1.2], 1, 1], [() => fern(r), 620, green, [1, 2.2], 0, 1], [() => leafBush(r, { ...GREEN, colors: ['#4f8f3a', '#3f7a30', '#7fb04e'] }), 260, green, [0.7, 1.4], 0, 1], [() => flowers(r, ['#ffffff', '#f3e9a0']), 260, land, [0.9, 1.5], 0, 1]],
   ember: r => [[() => leafTree(r, RED), 200, green, [0.75, 1.35], 1, 1], [() => leafTree(r, { ...RED, colors: ['#e0702a', '#d8502a', '#f09a3a'], dark: '#a4501e', h: 1.05 }), 140, green, [0.7, 1.2], 1, 1], [stump, 50, green, [0.9, 1.7], 1, 1], [() => leafBush(r, { colors: ['#b8602c', '#8f4a26', '#c98a3a'], dark: '#7a4424' }), 220, green, [0.6, 1.3], 0, 1], [() => flowers(r, ['#ff8a3a', '#ffd060', '#c8402a']), 320, land, [0.9, 1.6], 0, 1]],
 };
 const ROCKS = { sakura: 90, lantern: 80, frost: 190, bamboo: 130, ember: 230 };
@@ -53,7 +53,7 @@ export function createWild(scene, world, seed) {
     list.push({ spots, parts, big: cast === 1 });
   };
   for (const k of KINDS[theme.id](r)) add(...k);
-  for (let k = 0; k < 4; k++) add(() => rock(seed + k * 9, theme.rock, theme.moss), Math.round(ROCKS[theme.id] / 4), k < 2 ? (t, y) => slope(t) || shore(t, y) : (t, y) => t !== 'deep' && y > -0.5, k % 2 ? [0.12, 0.45] : [0.3, 1.15], 2, 0);
+  for (let k = 0; k < 4; k++) add(() => rock(seed + k * 9, theme.rock, theme.moss, k % 2 ? 2 : 4), Math.round(ROCKS[theme.id] / 4), k < 2 ? (t, y) => slope(t) || shore(t, y) : (t, y) => t !== 'deep' && y > -0.5, k % 2 ? [0.12, 0.45] : [0.3, 1.15], k % 2 ? 0 : 2, 0);
   let amount = 1;
   function refresh(taken) { // taken(tile index): something is built there
     for (const l of list) {

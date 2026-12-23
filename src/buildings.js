@@ -2,9 +2,9 @@
 // The style: a calm Japanese village in cherry blossom season.
 import { villagerLamp } from './folk.js';
 import { theme } from './themes.js';
-import { spruce, bamboo } from './neighbours.js';
+import { spruce } from './neighbours.js';
 import { palm } from './arch.js';
-import { leafTree, RED } from './leaves.js';
+import { leafTree, leafBamboo, RED } from './leaves.js';
 import * as THREE from 'three';
 import { rng, TILE, waterNormals } from './world.js';
 import { pbr } from './textures.js';
@@ -275,7 +275,7 @@ function spring(r) {
 }
 
 // every island plants its own tree
-const treeR = v => rng((Number(v) || 0) * 17 + 3), themedTree = (...a) => { const v = a[1]; if (theme.id === 'sakura') return sakura(...a); const r = treeR(v), s = 0.85 + r() * 0.35, g = new THREE.Group(); g.add(theme.id === 'lantern' ? palm(r, 1.55 * s) : theme.id === 'frost' ? spruce(1.15 * s) : theme.id === 'bamboo' ? bamboo(r, 0.95 * s) : leafTree(r, RED)); g.rotation.y = r() * 6.28; return bake(g); };
+const treeR = v => rng((Number(v) || 0) * 17 + 3), themedTree = (...a) => { const v = a[1]; if (theme.id === 'sakura') return sakura(...a); const r = treeR(v), s = 0.85 + r() * 0.35, g = new THREE.Group(); g.add(theme.id === 'lantern' ? palm(r, 1.55 * s) : theme.id === 'frost' ? spruce(1.15 * s) : theme.id === 'bamboo' ? leafBamboo(r, 0.95 * s) : leafTree(r, RED)); g.rotation.y = r() * 6.28; return bake(g); };
 const BUILD = { farm, paddy, mine, spring, apartment, shop, office, park, tree: themedTree, pond, torii: gate, temple, pier, pagoda: () => grammarBuilding('pagoda'), pavilion: () => grammarBuilding('pavilion') };
 // spec: { variant, w, d (tiles, as the building sees them: w along its front), style, floors, lv }
 export function makeBuilding(type, spec = {}) {
