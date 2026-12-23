@@ -82,6 +82,16 @@ export function createAudio() {
     g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     o.connect(g).connect(fxBus); o.start(); o.stop(t + len + 0.02);
   }
+  // animal calls: short whistles, squawks, hoots and splashes, softer with distance
+  const CALL = { owl: 'hoot', snowyOwl: 'hoot', barnOwl: 'hoot', crow: 'caw', magpie: 'caw', gull: 'gull', tern: 'gull', gannet: 'gull', pelican: 'caw', frigate: 'caw', puffin: 'caw', macaw: 'squawk', blueMacaw: 'squawk', hyacinth: 'squawk', cockatoo: 'squawk', galah: 'squawk', parakeet: 'squawk', toucan: 'caw', hornbill: 'caw', eagle: 'cry', hawk: 'cry', vulture: 'caw', mallard: 'quack', mandarin: 'quack', goose: 'quack', swan: 'quack', blackSwan: 'quack', pigeon: 'coo', peacock: 'cry', turkey: 'quack', splash: 'splash', blow: 'splash' };
+  function animal(id, far) {
+    if (!ac || !on || far > 46) return; const t = ac.currentTime + 0.02, v = Math.pow(1 - far / 46, 1.5) * 0.09, kind = CALL[id] || 'song', out = ac.createStereoPanner(); out.pan.value = Math.random() * 1.2 - 0.6; out.connect(fxBus);
+    const note = (type, f0, f1, at, len, amp, fm = 0) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + at + len); if (fm) { const m = ac.createOscillator(), mg = ac.createGain(); m.frequency.value = fm; mg.gain.value = f0 * 0.12; m.connect(mg).connect(o.frequency); m.start(t + at); m.stop(t + at + len); } env(g, t + at, v * amp, Math.min(0.02, len * 0.3), len); o.connect(g).connect(out); o.start(t + at); o.stop(t + at + len + 0.05); };
+    if (kind === 'song') { const b = 2300 + Math.random() * 1700, n = 3 + Math.floor(Math.random() * 5); for (let k = 0; k < n; k++) note('sine', b * (0.85 + Math.random() * 0.5), b * (0.85 + Math.random() * 0.5), k * (0.09 + Math.random() * 0.06), 0.07 + Math.random() * 0.07, 0.7); }
+    else if (kind === 'hoot') { note('sine', 390, 350, 0, 0.35, 1.3); note('sine', 380, 330, 0.55, 0.7, 1.4); } else if (kind === 'coo') { note('sine', 480, 430, 0, 0.3, 0.9, 22); note('sine', 520, 420, 0.36, 0.5, 0.9, 22); }
+    else if (kind === 'gull') for (let k = 0; k < 3; k++) note('sawtooth', 1300 - k * 60, 850, k * 0.3, 0.24, 0.32, 34); else if (kind === 'caw') for (let k = 0; k < 2; k++) note('sawtooth', 620, 430, k * 0.36, 0.26, 0.4, 70); else if (kind === 'squawk') for (let k = 0; k < 2; k++) note('sawtooth', 1500, 900, k * 0.24, 0.2, 0.4, 95); else if (kind === 'quack') for (let k = 0; k < 3; k++) note('sawtooth', 520, 330, k * 0.21, 0.13, 0.4, 45); else if (kind === 'cry') note('triangle', 2900, 1700, 0, 0.8, 0.6, 14);
+    else { const n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); n.buffer = breath; f.type = 'bandpass'; f.frequency.setValueAtTime(1500, t); f.frequency.exponentialRampToValueAtTime(420, t + 0.6); f.Q.value = 0.7; env(g, t, v * 3.2, 0.02, 0.75); n.connect(f).connect(g).connect(out); n.start(t); n.stop(t + 0.9); }
+  }
   const level = () => { if (music) music.gain.setTargetAtTime(musicOn ? musicVol * 1.5 : 0, ac.currentTime, 0.5); };
   document.addEventListener('visibilitychange', () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume(); });
   return {
@@ -90,7 +100,7 @@ export function createAudio() {
     setMusic(enabled, volume = musicVol) { musicOn = enabled; musicVol = volume; level(); },
     at(id) { place = id; if (ac && song && song.id !== id) play(id); },
     get on() { return on; }, get song() { return song?.id; }, get context() { return ac; },
-    click,
+    click, animal,
     update(dt, { rain = 0, night = 0, wind: w = 0.3 } = {}) {
       if (!ac) return; nightK = night; if (musicOn && ac.state === 'running') { if (song.next < ac.currentTime - 1) song.next = ac.currentTime + 0.1; compose(); }
       if (!on) return;

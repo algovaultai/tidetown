@@ -27,10 +27,11 @@ export const openAll = tester && !testAsFree;
 export const hasPass = openAll || unlock.includes('pass');
 export const previewIslands = unlock;
 export const PERKS = [
+  ['🏰', '15 exclusive buildings', 'A castle, a lighthouse with a turning beam, a Ferris wheel, a balloon, stilt houses, a hot spring bath and more. They work on every island.'],
+  ['♾️', 'Free build', 'Switch it on and nothing costs coins or stone, and every building is open. Switch it off to play the normal game.'],
   ['🌉', 'All 4 other islands', 'Start a town on Lantern Atoll, Frost Peaks, Bamboo Reach or Ember Cove. Each has its own land, plants, weather and music. Bridges to your neighbours open too.'],
   ['🗺️', 'Unlimited worlds', 'Start as many islands as you like and switch between them. The free game keeps one.'],
   ['✏️', 'Create your own islands', 'Shape the size, mountains, coastline and lagoon, see it on a map, then live on it.'],
-  ['🗼', 'Two landmarks', 'Build the five-storey Pagoda and the Gold hall.'],
   ['📸', 'Photo mode', 'Hide everything on screen and save a clean picture of your town.'],
-  ['♾️', 'Lifetime access', 'Pay once. No subscription, no ads.'],
+  ['✨', 'Lifetime access', 'Pay once. No subscription, no ads.'],
 ];

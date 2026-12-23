@@ -193,3 +193,4 @@ export function makeTrain() {
   for (let k = 0; k < 4; k++) { const g = new THREE.Group(), L = 1.42; g.add(box(0.36, 0.05, L, dark, 0, 0.08, 0, 0), box(0.38, 0.16, L, red, 0, 0.13, 0, 0), box(0.38, 0.16, L, cream, 0, 0.29, 0, 0), box(0.384, 0.1, L * 0.86, winLit, 0, 0.31, 0, 0), box(0.4, 0.035, L + 0.03, dark, 0, 0.45, 0, 0)); for (const z of [-0.45, -0.3, 0.3, 0.45]) for (const x of [-0.17, 0.17]) { const w = cyl(0.055, 0.055, 0.025, dark, 0, 0, 0, 12); w.rotation.z = Math.PI / 2; w.position.set(x, 0.06, z); g.add(w); } if (k === 0 || k === 3) { const s = k ? -1 : 1; g.add(box(0.3, 0.12, 0.02, winDark, 0, 0.31, s * (L / 2 + 0.004), 0)); for (const x of [-0.12, 0.12]) g.add(box(0.05, 0.035, 0.012, glowMats.lantern, x, 0.17, s * (L / 2 + 0.006), 0)); } cars.push(bake(g)); }
   return cars;
 }
+export { sign, cross, flag, plot, block, V, parapet, roofKit, curtain, mast, pave };

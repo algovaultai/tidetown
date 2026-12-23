@@ -43,7 +43,7 @@ export function worldToTile(x, z) { return [Math.floor((x + HALF) / TILE), Math.
 // The starting island: a ragged coast, a flat plateau to build on, and two hills.
 // from: an island that began on a smaller map keeps its hills and lagoon where they were. extra: hills added on its new land.
 // o: size 0.7..1.15, hills 0..5, height 0.4..1.3, coast 0.2..1.7 (how ragged), lagoon true/false
-export const SHAPE = { size: 1, hills: 3, height: 1, coast: 1, lagoon: false, volcano: false };
+export const SHAPE = { size: 1, hills: 3, height: 1, coast: 1, lagoon: false, volcano: false, soft: false };
 export function makeShape(seed, opts, half = HALF) {
   const o = { ...SHAPE, ...opts }, noise = makeNoise(seed), r = rng(seed + 7), R = half * 0.8 * o.size, Q = o.from ? o.from * TILE * 0.4 * o.size : R;
   const hills = [];
@@ -55,9 +55,10 @@ export function makeShape(seed, opts, half = HALF) {
   // a volcano: a steep cone with a crater, standing off the middle of the island
   const va = r() * Math.PI * 2, vx = Math.cos(va) * Q * 0.56, vz = Math.sin(va) * Q * 0.56, vr = Math.min(20, Q * 0.34), cr = vr * 0.17;
   const cone = (x, z) => { const d = Math.hypot(x - vx, z - vz) * (1 + noise(x * 0.12, z * 0.12, 3) * 0.16); if (d > vr) return 0; const h = 12.6 * Math.pow(1 - d / vr, 1.25); return d < cr * 1.35 ? Math.min(h, 7.2 + Math.pow(d / (cr * 1.35), 2.4) * 2.6) : h; };
+  // soft: hills roll down to the shore instead of ending in a cliff
   const land = (x, z) => {
     const s = shape(x, z);
-    if (s > 0.12) { const h = o.volcano ? Math.max(hill(x, z), cone(x, z)) : hill(x, z); return LAND_Y + (h > 0.35 ? h : 0); }
+    if (s > 0.12) { const ease = o.soft ? THREE.MathUtils.smoothstep(s, 0.12, 0.42) : 1, h = (o.volcano ? Math.max(hill(x, z), cone(x, z)) : hill(x, z)) * ease; return LAND_Y + (h > 0.35 ? h : 0); }
     if (s > -0.06) { const t = (s + 0.06) / 0.18; return -1.4 + t * t * (3 - 2 * t) * (LAND_Y + 1.4); }
     return Math.max(-14, -1.4 + s * 14);
   };
@@ -212,16 +213,16 @@ export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
     sunDirection: new THREE.Vector3(), sunColor: 0xffffff, waterColor: 0x0e5a62, distortionScale: 1.6, fog: true, alpha: 0.82,
   });
   // shallow water turns clear and turquoise, and foam rolls onto the shore (the shader reads the real depth of the ground)
-  Object.assign(water.material.uniforms, { uH: { value: heightTex }, uDay: { value: 1 }, uSea: { value: new THREE.Color(theme.sea || '#1a8a8a') }, uSeaK: { value: theme.seaK || 0.5 } });
+  Object.assign(water.material.uniforms, { uH: { value: heightTex }, uDay: { value: 1 }, uSea: { value: new THREE.Color(theme.sea || '#1a8a8a') }, uSeaK: { value: theme.seaK || 0.75 } });
   water.material.fragmentShader = water.material.fragmentShader.replace('varying vec4 worldPosition;', 'varying vec4 worldPosition; uniform sampler2D uH; uniform float uDay; uniform vec3 uSea; uniform float uSeaK;').replace('gl_FragColor = vec4( outgoingLight, alpha );', `
     vec2 huv = (worldPosition.xz + ${(SIZE / 2).toFixed(1)}) / ${SIZE.toFixed(1)}; float inMap = step(0.0, huv.x) * step(huv.x, 1.0) * step(0.0, huv.y) * step(huv.y, 1.0);
     float depth = mix(9.0, -texture2D(uH, clamp(huv, 0.0, 1.0)).r, inMap);
     vec2 wn = noise.xz * 1.6; float shallow = exp(-max(depth, 0.0) * 0.42);
     outgoingLight = mix(outgoingLight, uSea * (0.1 + 0.9 * uDay), min(0.9, shallow * uSeaK + uSeaK * 0.42));
-    float line = depth + wn.x * 0.22 + wn.y * 0.16, roll = fract(line * 1.5 + time * 0.16), crest = smoothstep(0.62, 0.95, roll) * (1.0 - smoothstep(0.95, 1.0, roll));
-    float foam = clamp((1.0 - smoothstep(0.0, 0.16, line)) * 0.85 + crest * (1.0 - smoothstep(0.1, 1.25, depth)) * (0.45 + noise.y * 0.5), 0.0, 1.0) * inMap;
+    float line = depth + wn.x * 0.22 + wn.y * 0.16, set = 0.5 + 0.5 * sin(time * 0.35 + worldPosition.x * 0.05 + worldPosition.z * 0.04), roll = fract(line * 1.15 + time * 0.2), crest = smoothstep(0.55, 0.93, roll) * (1.0 - smoothstep(0.93, 1.0, roll)) * (0.45 + 0.55 * set); line -= 0.1 * sin(time * 0.9 + worldPosition.x * 0.12); // waves come in sets and wash up the sand
+    float foam = clamp((1.0 - smoothstep(0.0, 0.2, line)) * 0.95 + crest * (1.0 - smoothstep(0.1, 1.5, depth)) * smoothstep(-0.25, 0.5, wn.x + wn.y + 0.25) * 1.25, 0.0, 1.0) * inMap;
     outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 0.98) * (0.1 + 0.9 * uDay), foam * 0.85);
-    gl_FragColor = vec4( outgoingLight, max(mix(alpha, alpha * 0.55, shallow), foam * 0.9) );`);
+    gl_FragColor = vec4( outgoingLight, max(mix(alpha, alpha * 0.8, shallow), foam * 0.9) );`);
   water.rotation.x = -Math.PI / 2;
   water.material.uniforms.size.value = 0.9;
   water.material.transparent = true;

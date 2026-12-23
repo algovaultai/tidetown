@@ -6,6 +6,7 @@ let rt = null;
 const film = x => { x = Math.max(0, x) * 0.62; const y = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); const c = Math.min(1, y); return 255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055); };
 export function thumbnail(renderer, scene, world, obj) {
   rt ??= new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 });
+  const glowy = []; obj.traverse(o => { if (o.isMesh && o.material.blending === THREE.AdditiveBlending) glowy.push(o); }); glowy.forEach(o => o.removeFromParent());
   obj.traverse(o => { if (o.isMesh && (o.material.name === 'contact' || o.material.blending === THREE.AdditiveBlending || o.material === poolMat)) o.visible = false; if (o.userData.grow?.value !== undefined) o.userData.grow.value = 1; });
   // high above the island, so nothing else is in view; the day light is held still for the picture
   const UP = 700, sun = world.sun, keep = scene.children.map(o => [o, o.visible]), was = [sun.position.clone(), sun.target.position.clone(), sun.intensity, sun.color.clone(), scene.environmentIntensity], sh = renderer.shadowMap.needsUpdate, bg = scene.background;

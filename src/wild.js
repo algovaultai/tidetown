@@ -8,6 +8,7 @@ import { bake, palm, leaf } from './arch.js';
 import { spruce } from './neighbours.js';
 import { leafTree, leafBush, leafBamboo, RED, GREEN } from './leaves.js';
 import { M, box, cyl, glowMats } from './temple.js';
+import { SCENES, PLACES } from './scenery.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // A boulder: a ball pushed in and out by layered noise, with moss (or snow) painted where it faces up.
@@ -41,29 +42,36 @@ const ROCKS = { sakura: 90, lantern: 80, frost: 190, bamboo: 130, ember: 230 };
 export function createWild(scene, world, seed) {
   const r = rng(seed * 7 + 13), patch = makeNoise(seed + 21), root = new THREE.Group(); root.name = 'wild'; scene.add(root);
   const list = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  const add = (make, count, where, size, cast, patchy, fixY) => {
+  const steam = [], perches = [], flowers = [], big = []; // big: set pieces keep their distance from each other
+  const add = (make, count, where, size, cast, patchy, fixY, room = 0, name) => {
     const model = make(); if (!model.userData.raw) bake(model); const spots = [];
     for (let t = 0; t < count * 40 && spots.length < count; t++) {
       const x = (r() * 2 - 1) * HALF * 0.97, z = (r() * 2 - 1) * HALF * 0.97, [i, j] = worldToTile(x, z), y = world.heightAt(x, z), k = world.kinds[j * N + i], roll = r();
-      if (Math.hypot(x, z) < 15 || !where(k, y, x, z)) continue; if (patchy && patch(x * 0.055 + list.length * 3.1, z * 0.055, 2) < 0.12 - (1 - patchy) * 0.3 && roll > 0.07) continue;
-      spots.push({ x, z, k: j * N + i, where, a: r() * 6.28, s: size[0] + r() * (size[1] - size[0]), tilt: fixY === undefined && cast !== 1 ? (r() - 0.5) * 0.2 : 0, fixY });
+      if (Math.hypot(x, z) < (room > 5 ? 20 : 15) || !where(k, y, x, z)) continue; if (!room && cast === 1 && big.some(b => b[2] > 2.5 && Math.hypot(b[0] - x, b[1] - z) < b[2] * 0.42)) continue; if (room && big.some(b => Math.hypot(b[0] - x, b[1] - z) < Math.max(room, b[2]))) continue;
+      if (room > 2.5 && fixY === undefined) { let lo = 9, hi = -9; for (let q = 0; q < 8; q++) { const h = world.heightAt(x + Math.cos(q * 0.785) * room * 0.24, z + Math.sin(q * 0.785) * room * 0.24); lo = Math.min(lo, h); hi = Math.max(hi, h); } if (hi - lo > (name === 'terrace' ? 1.4 : 0.5)) continue; } if (patchy && patch(x * 0.055 + list.length * 3.1, z * 0.055, 2) < 0.12 - (1 - patchy) * 0.3 && roll > 0.07) continue;
+      if (room > 1) big.push([x, z, room]); const cells = new Set(); if (room > 2.5) { const q = Math.min(3, Math.round(room / 5)); for (let b = -q; b <= q; b++) for (let a = -q; a <= q; a++) cells.add((j + b) * N + i + a); }
+      spots.push({ x, z, k: j * N + i, cells: [...cells], where, name, a: r() * 6.28, s: size[0] + r() * (size[1] - size[0]), tilt: fixY === undefined && cast !== 1 && !room ? (r() - 0.5) * 0.2 : 0, fixY });
     }
     if (!spots.length) return; const parts = []; model.updateMatrixWorld(true);
     model.traverse(o => { if (!o.isMesh) return; const im = new THREE.InstancedMesh(o.geometry, o.material, spots.length); im.castShadow = !!cast; im.receiveShadow = true; im.frustumCulled = false; im.userData.off = o.matrixWorld.clone(); parts.push(im); root.add(im); });
-    list.push({ spots, parts, big: cast === 1 });
+    model.updateMatrixWorld(true); const top = new THREE.Box3().setFromObject(model).max.y; list.push({ spots, parts, keep: room > 2, tree: cast === 1 && !room ? top : 0, bloom: !cast && !room && size[0] >= 0.8 && where === land ? top : 0 });
   };
+  for (const [name, count, where, size, cast, room, y] of PLACES[theme.id]) add(() => SCENES[name](r), count, where, size, cast, 0, y, room, name);
   for (const k of KINDS[theme.id](r)) add(...k);
   for (let k = 0; k < 4; k++) add(() => rock(seed + k * 9, theme.rock, theme.moss, k % 2 ? 2 : 4), Math.round(ROCKS[theme.id] / 4), k < 2 ? (t, y) => slope(t) || shore(t, y) : (t, y) => t !== 'deep' && y > -0.5, k % 2 ? [0.12, 0.45] : [0.3, 1.15], k % 2 ? 0 : 2, 0);
   let amount = 1;
   function refresh(taken) { // taken(tile index): something is built there
+    steam.length = perches.length = flowers.length = 0;
     for (const l of list) {
       const n = Math.floor(l.spots.length * amount);
       l.spots.forEach((o, i) => {
-        const y = o.fixY ?? world.heightAt(o.x, o.z), ok = i < n && !taken(o.k) && o.where(world.kinds[o.k], world.heightAt(o.x, o.z), o.x, o.z);
+        const y = o.fixY ?? world.heightAt(o.x, o.z), ok = (l.keep || i < n) && !taken(o.k) && !o.cells.some(taken) && o.where(world.kinds[o.k], world.heightAt(o.x, o.z), o.x, o.z);
+        if (ok && l.tree) perches.push([o.x, y + l.tree * o.s * 0.93, o.z]); if (ok && l.bloom) flowers.push([o.x, y + l.bloom * o.s * 0.8, o.z]);
+        if (ok && (o.name === 'hotPool' || o.name === 'vent')) steam.push([o.x, y + 0.15, o.z]);
         m4.compose(p.set(o.x, y - (o.fixY === undefined ? 0.03 : 0), o.z), q.setFromEuler(e.set(o.tilt, o.a, o.tilt * 0.6)), s.setScalar(ok ? o.s : 0)); for (const im of l.parts) im.setMatrixAt(i, m4.clone().multiply(im.userData.off));
       });
       for (const im of l.parts) im.instanceMatrix.needsUpdate = true;
     }
   }
-  return { root, refresh, setAmount(a) { amount = a; } };
+  return { root, steam, perches, flowers, refresh, setAmount(a) { amount = a; } };
 }

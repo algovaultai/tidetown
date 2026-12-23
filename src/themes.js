@@ -8,7 +8,7 @@ export const THEMES = {
     music: { root: 50, chords: [[0, 4, 7, 11], [-3, 0, 4, 7], [-5, -1, 2, 7], [-7, -3, 0, 4]], scale: [0, 2, 4, 7, 9, 11], beat: 0.92, lead: 'felt', pad: 'warm', busy: 0.5 },
   },
   lantern: {
-    name: 'Lantern Atoll', sea: '#1fb0a8', seaK: 0.8, season: 1, weather: { clear: 0.75, cloudy: 0.15 }, petals: 0, mist: 0.15, fireflies: 1, fog: '#ffcfa0', fogK: 0.9, styles: ['med', 'india', 'med'],
+    name: 'Lantern Atoll', sea: '#19c4b8', seaK: 1.0, season: 1, weather: { clear: 0.75, cloudy: 0.15 }, petals: 0, mist: 0.15, fireflies: 1, fog: '#ffcfa0', fogK: 0.9, styles: ['med', 'india', 'med'],
     shape: { size: 1.05, hills: 1, height: 0.7, coast: 1.35, lagoon: true }, land: { lush: '#5b8a34', fresh: '#83a648', dry: '#c2b26a', dark: '#48752c', sand: '#f3e0b4', wet: '#cdb684', rock: '#9b8b76' }, rock: '#a39480', moss: '#6f8f45',
     tree: { name: 'Palm', icon: '🌴', color: '#8fc06a', tip: 'A coconut palm. It grows in and sways by the water.' }, grade: ['#fff4ea', '#fff0dc'],
     facts: { Climate: 'Warm all year', Land: 'Ring of reefs and a lagoon', Good: 'Docks and trade', Level: 'Easy' },

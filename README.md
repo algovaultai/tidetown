@@ -31,6 +31,9 @@ Built by [Sreeraj KS](https://algovault.co) at AlgoVault, made with three.js and
 - **Seasons and weather:** spring, summer, autumn and winter change trees, grass and petals; rain wets every surface, snow settles on roofs
 - **Day and night:** lanterns light the paths with real warm light, stars and a moon come out, shooting stars now and then
 - **Villagers:** twenty people with portraits and matching 3D bodies. Tap one to talk, or walk with them (`src/folk.js`)
+- **Living wildlife:** birds, sea animals, forest and grassland animals, pets and farm animals, each with its own habitat, daily rhythm and calls. Tap one to discover it (`src/creatures.js`, `src/animals.js`)
+- **Moods:** happy, neutral and angry villagers, depending on harmony, services, food and what stands next to their home (`src/moods.js`)
+- **A building library:** 56 designs for homes, health, learning, safety, business, leisure, power, industry, farms and places of worship (`src/library.js`)
 - **Music written as it plays:** calm generative music with a different key, tempo and instrument for every island (`src/audio.js`)
 - **What's new:** every update is announced once on the title screen (`src/news.js`)
 - **Settings:** mouse layout, invert zoom, edge scrolling, camera speed, graphics quality, tilt-shift, film grain, season, weather and sound

@@ -26,7 +26,7 @@
 
   <div id="dock">
     <section id="panel" aria-label="Build">
-      <header><b id="panel-name">Homes</b><button id="panel-close" aria-label="Close">✕</button></header>
+      <header><b id="panel-name">Homes</b><button id="free" role="switch" aria-checked="false" title="Part of the Island Pass"><i></i>Free build</button><button id="panel-close" aria-label="Close">✕</button></header>
       <nav id="toolbar"></nav>
     </section>
     <div id="cats"></div>
@@ -37,6 +37,7 @@
       <div class="stats">
         <div class="stat"><span class="k">People</span><span class="v" id="pop">0</span></div>
         <div class="stat"><span class="k">Harmony</span><span class="v" id="harmony">0%</span></div>
+        <div class="stat mood" title="How your people feel: happy, neutral and angry"><span class="k">Mood</span><span class="v"><i>😊</i><b id="m-happy">0</b><i>😐</i><b id="m-ok">0</b><i>😠</i><b id="m-angry">0</b></span></div>
         <div class="stat"><span class="k">Food</span><span class="v" id="food">0</span></div>
         <div class="stat"><span class="k">Stone</span><span class="v" id="stone">0</span></div>
         <div class="stat money"><span class="k">Coins <em id="income"></em></span><span class="v" id="money">0</span></div>
@@ -73,7 +74,7 @@
   </div>
   <div id="folkcard" role="dialog" aria-label="Villager">
     <img id="folk-img" width="275" height="274" alt="" />
-    <div class="folk-in"><b id="folk-name"></b><small id="folk-job"></small><p id="folk-say"></p>
+    <div class="folk-in"><b id="folk-name"></b><small id="folk-job"></small><span id="folk-mood"></span><p id="folk-say"></p>
       <div class="folk-row"><button class="btn small" id="folk-talk">Talk</button><button class="btn small ghost" id="folk-follow">Walk with them</button></div></div>
     <button class="x-close small" id="folk-close" aria-label="Close">✕</button>
   </div>
@@ -90,7 +91,7 @@
       <div id="visit"></div>
       <h3>Cloud save</h3>
       <div id="cloud"></div>
-      <button class="passbar" data-pass><span>🏝️</span><div><b>Island Pass</b><small>4 islands, unlimited worlds, create your own. $12 once.</small></div></button>
+      <button class="passbar" data-pass><span>🏝️</span><div><b>Island Pass</b><small>15 exclusive buildings, free build, 4 more islands and unlimited worlds. $12 once.</small></div></button>
       <div class="menu-grid">
         <button class="btn ghost" id="btn-new">New island</button><button class="btn ghost" id="btn-worlds">My worlds</button>
         <button class="btn ghost" id="btn-photo">Photo mode</button><button class="btn ghost" id="btn-settings">Settings</button>

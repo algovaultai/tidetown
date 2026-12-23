@@ -1,7 +1,9 @@
 // Every building is made in code, so the game ships with no model files.
 // The style: a calm Japanese village in cherry blossom season.
+import { LIB, LIB_TYPES, LIB_REACH } from './library.js';
 import { villagerLamp } from './folk.js';
 import { theme } from './themes.js';
+import { PASS_BUILD, beamMat } from './passbuild.js';
 import { spruce } from './neighbours.js';
 import { palm } from './arch.js';
 import { leafTree, leafBamboo, RED } from './leaves.js';
@@ -34,9 +36,9 @@ export const TYPES = {
   fire:      { name: 'Fire station', icon: '🚒', cost: 3500, color: '#d8604a', on: 'land', road: true, fix: [2, 1], jobs: 8, up: 28, serve: 28, lvl: 3, tip: 'Keeps homes along its roads safe.' },
   hospital:  { name: 'Hospital',   icon: '🏥', cost: 9000,  stone: 60, color: '#cfe4ea', on: 'land', road: true, fix: [3, 2], jobs: 26, up: 70, serve: 40, lvl: 4, tip: 'Ambulances reach homes a long way along the roads.' },
   post:      { name: 'Post office', icon: '📮', cost: 1800, color: '#d8604a', on: 'land', road: true, fix: [2, 1], jobs: 6, up: 14, serve: 36, lvl: 2, tip: 'Post vans drive to homes one by one and bring the mail.' },
-  depot:     { name: 'Delivery depot', icon: '📦', cost: 3200, stone: 20, color: '#e8b23a', on: 'land', road: true, fix: [2, 2], jobs: 12, up: 20, serve: 60, lvl: 3, tip: 'Vans keep shops stocked. It also buys food in when the town runs short.' },
+  depot:     { name: 'Delivery depot', icon: '📦', cost: 3200, stone: 20, color: '#e8b23a', on: 'land', road: true, fix: [2, 2], joy: -1, jobs: 12, up: 20, serve: 60, lvl: 3, tip: 'Vans keep shops stocked. It also buys food in when the town runs short.' },
   station:   { name: 'Railway station', icon: '🚉', cost: 7000, stone: 80, color: '#b8745a', on: 'land', road: true, fix: [3, 1], jobs: 14, up: 30, lvl: 5, tip: 'Put it beside railway track. Trains run between joined stations and bring visitors.' },
-  airport:   { name: 'Airport',    icon: '✈️', cost: 30000, stone: 300, color: '#a8c4d8', on: 'land', road: true, fix: [8, 4], jobs: 60, up: 140, lvl: 7, tip: 'Planes land and take off, bringing visitors and goods. Needs a large plot.' },
+  airport:   { name: 'Airport',    icon: '✈️', cost: 30000, stone: 300, color: '#a8c4d8', on: 'land', road: true, fix: [8, 4], joy: -4, jobs: 60, up: 140, lvl: 7, tip: 'Planes land and take off, bringing visitors and goods. Needs a large plot.' },
   park:      { name: 'Garden',     icon: '🪴', cost: 350,   color: '#8fb86a', on: 'land', joy: 3, tip: 'Moss, rocks and raked gravel. Adds harmony.' },
   tree:      { name: 'Sakura',     icon: '🌸', cost: 80,    color: '#ffb7cb', on: 'land', paint: true, joy: 2, tip: 'A cherry tree. It grows in, then blooms.' },
   pond:      { name: 'Koi pond',   icon: '🐟', cost: 900,   stone: 20, color: '#5fb0c0', on: 'land', joy: 4, lvl: 2, tip: 'Clear water with koi. Lots of harmony.' },
@@ -44,7 +46,7 @@ export const TYPES = {
   temple:    { name: 'Temple',     icon: '🛕', cost: 6000,  stone: 250, color: '#c0392b', on: 'land', joy: 8, lvl: 4, tip: 'A great hall. Harmony for the whole area.' },
   farm:      { name: 'Field',      icon: '🥬', cost: 250,   color: '#8aa040', on: 'land', jobs: 3, farm: 24, tip: 'Vegetables grow in stages and are harvested for food. They rest in winter.' },
   paddy:     { name: 'Rice paddy', icon: '🌾', cost: 450,   color: '#b8c46a', on: 'land', jobs: 4, farm: 50, water: true, lvl: 2, tip: 'Flooded rice field. Needs water within 2 tiles: sea, pond, stream or spring.' },
-  mine:      { name: 'Mine',       icon: '⛏️', cost: 1100,  color: '#9a948a', on: 'hill', jobs: 8, mine: true, tip: 'Digs stone out of a hillside. Build it on a steep slope.' },
+  mine:      { name: 'Mine',       icon: '⛏️', cost: 1100,  color: '#9a948a', on: 'hill', jobs: 8, joy: -2, mine: true, tip: 'Digs stone out of a hillside. Build it on a steep slope.' },
   spring:    { name: 'Spring',     icon: '💧', cost: 200,   color: '#5fb0d0', on: 'any', tip: 'Fresh water bubbles up here and flows downhill.' },
   raise:     { name: 'Raise',      icon: '⛰️', cost: 4,     color: '#b49a72', terra: 'raise', tip: 'Drag to raise the land. Builds hills and mountains.' },
   lower:     { name: 'Lower',      icon: '🕳️', cost: 4,     color: '#8a7a62', terra: 'lower', tip: 'Drag to dig. Below sea level near the coast, the sea flows in.' },
@@ -52,8 +54,22 @@ export const TYPES = {
   smooth:    { name: 'Smooth',     icon: '〰️', cost: 2,     color: '#9fb08a', terra: 'smooth', tip: 'Drag to soften slopes and bumps.' },
   pier:      { name: 'Dock',       icon: '⚓', cost: 300,   color: '#c49a6c', on: 'water', paint: true, joy: 1, tip: 'Wooden dock over shallow water by the coast.' },
   bulldoze:  { name: 'Remove',     icon: '🧹', cost: 0,     color: '#ff8a7a', paint: true, tip: 'Remove a building. Drag to clear.' },
-  pagoda:    { name: 'Pagoda',     icon: '🗼', cost: 9000,  color: '#ffd27a', locked: true, tip: 'Five-storey pagoda with the Island Pass.' },
-  pavilion:  { name: 'Gold hall',  icon: '✨', cost: 14000, color: '#ffd27a', locked: true, tip: 'A golden pavilion with the Island Pass.' },
+  lighthouse: { name: 'Lighthouse', icon: '🗼', cost: 12000, color: '#ffd27a', on: 'land', locked: true, stone: 80, fix: [2, 2], joy: 4, tip: 'Its beam sweeps over the sea all night.' },
+  castle: { name: 'Castle', icon: '🏰', cost: 45000, color: '#ffd27a', on: 'land', locked: true, stone: 400, fix: [4, 4], joy: 12, jobs: 20, tip: 'Walls, towers and a great hall. The crown of any town.' },
+  wheel: { name: 'Ferris wheel', icon: '🎡', cost: 18000, color: '#ffd27a', on: 'land', locked: true, fix: [3, 2], joy: 8, jobs: 12, tip: 'Turns slowly with lights on every spoke.' },
+  windmill: { name: 'Windmill', icon: '🌾', cost: 6000, color: '#ffd27a', on: 'land', locked: true, fix: [2, 2], joy: 3, jobs: 5, tip: 'Sails that turn in the wind and grind the harvest.' },
+  balloon: { name: 'Hot air balloon', icon: '🎈', cost: 7000, color: '#ffd27a', on: 'land', locked: true, fix: [2, 2], joy: 5, jobs: 3, tip: 'Rises and sinks above the roofs all day.' },
+  clock: { name: 'Clock tower', icon: '🕰️', cost: 8000, color: '#ffd27a', on: 'land', locked: true, stone: 40, joy: 4, tip: 'It shows the real time of your island.' },
+  fountain: { name: 'Grand fountain', icon: '⛲', cost: 5000, color: '#ffd27a', on: 'land', locked: true, stone: 30, fix: [2, 2], joy: 5, tip: 'Twelve arcs of water in the middle of town.' },
+  bath: { name: 'Hot spring bath', icon: '♨️', cost: 5500, color: '#ffd27a', on: 'land', locked: true, fix: [2, 2], joy: 6, jobs: 6, tip: 'A steaming pool with a bath house.' },
+  glasshouse: { name: 'Glasshouse', icon: '🌿', cost: 4800, color: '#ffd27a', on: 'land', locked: true, fix: [2, 2], joy: 2, jobs: 6, farm: 70, tip: 'Grows food all year, even in the snow.' },
+  forge: { name: 'Forge', icon: '🔥', cost: 5200, color: '#ffd27a', on: 'land', locked: true, stone: 40, fix: [2, 2], jobs: 18, joy: 1, tip: 'Fire, steel and 18 jobs.' },
+  treehouse: { name: 'Tree house', icon: '🌳', cost: 2200, color: '#ffd27a', on: 'land', locked: true, home: true, people: 6, joy: 2, tip: 'A home for 6 in the branches. It needs no road.' },
+  stilt: { name: 'Stilt house', icon: '🛖', cost: 2000, color: '#ffd27a', on: 'water', locked: true, home: true, people: 6, tip: 'A home for 6 over the water. Build it in the shallows by the coast.' },
+  floating: { name: 'Floating market', icon: '🛶', cost: 2600, color: '#ffd27a', on: 'water', locked: true, jobs: 10, joy: 2, tip: 'Three boats full of fruit, with 10 jobs.' },
+  pagoda:    { name: 'Pagoda',     icon: '🗼', cost: 9000,  color: '#ffd27a', on: 'land', joy: 6, locked: true, tip: 'Five storeys tall.' },
+  pavilion:  { name: 'Gold hall',  icon: '✨', cost: 14000, color: '#ffd27a', on: 'land', joy: 8, locked: true, tip: 'A golden hall that shines at sunset.' },
+  ...LIB_TYPES,
 };
 // What a building of a given size costs and holds.
 export function specOf(type, w = 1, d = 1, floors = 0, lv = 1) {
@@ -63,7 +79,7 @@ export function specOf(type, w = 1, d = 1, floors = 0, lv = 1) {
   return { cost, stone: Math.round((T.stone || 0) * a * (T.floors ? f / 6 : 1)), people, jobs: Math.round((T.jobs || 0) * a * (T.floors ? f * 0.55 : 1)), tax: type === 'house' && a > 2 ? 1 + a * 0.16 : type === 'tower' ? 1.4 : 1, area: a };
 }
 // how far a building spreads harmony, in tiles
-export const REACH = { tree: 1, park: 2, pond: 2, torii: 1, temple: 3, shop: 1 };
+export const REACH = { tree: 1, park: 2, pond: 2, torii: 1, temple: 3, shop: 1, lighthouse: 3, castle: 3, wheel: 3, windmill: 2, balloon: 3, clock: 3, fountain: 3, bath: 3, glasshouse: 1, forge: 1, treehouse: 1, floating: 2, pagoda: 3, pavilion: 3, mine: 2, depot: 2, airport: 3, ...LIB_REACH };
 
 // ---- lights at night ----
 // Light pools: soft warm light on the ground around lanterns. Contact shadows: soft dark patches under things.
@@ -83,7 +99,7 @@ function pool(r = 0.9, x = 0, z = 0) { const m = new THREE.Mesh(new THREE.PlaneG
 function contact(w, d, x = 0, z = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), aoMat); m.position.set(x, 0.015, z); m.renderOrder = 1; m.castShadow = false; m.receiveShadow = false; return m; }
 
 export const glow = glowMats;
-export function setNight(n) { setGlow(n); poolMat.uniforms.uNight.value = n; villagerLamp.emissiveIntensity = n * 5; setWindows(n); headLight.emissiveIntensity = 0.2 + n * 4; tailLight.emissiveIntensity = 0.3 + n * 2.5; }
+export function setNight(n) { beamMat.uniforms.uOn.value = n * 0.55; setGlow(n); poolMat.uniforms.uNight.value = n; villagerLamp.emissiveIntensity = n * 5; setWindows(n); headLight.emissiveIntensity = 0.2 + n * 4; tailLight.emissiveIntensity = 0.3 + n * 2.5; }
 
 // ---- buildings ----
 function frameHouse(g, w, h, d, y = 0) {
@@ -281,7 +297,8 @@ const BUILD = { farm, paddy, mine, spring, apartment, shop, office, park, tree: 
 export function makeBuilding(type, spec = {}) {
   const { variant = 1, w = 1, d = 1, style = 'japan', floors = 0, lv = 1 } = spec, r = rng(variant * 9973 + 17), W = w * TILE - 0.12, D = d * TILE - 0.12;
   if (type === 'house') return bake(makeHome({ style, W, D, area: w * d, r, lv }));
-  if (civic[type]) { const g = civic[type]({ W, D, w, d, r, style, floors: floors || TYPES[type].floors?.[0] || 1, lv }), tick = g.userData.tick; bake(g); g.userData.tick = tick; return g; }
+  if (PASS_BUILD[type]) { const g = PASS_BUILD[type](r), { tick, steam } = g.userData; bake(g); g.userData.tick = tick; g.userData.steam = steam; return g; }
+  if (civic[type] || LIB[type]) { const g = (civic[type] || LIB[type])({ W, D, w, d, r, style, floors: floors || TYPES[type].floors?.[0] || 1, lv }), { tick, steam } = g.userData; bake(g); g.userData.tick = tick; g.userData.steam = steam; return g; }
   const g = BUILD[type](r, variant);
   if (['shop', 'apartment', 'office', 'park', 'torii', 'temple', 'mine', 'spring', 'pagoda', 'pavilion'].includes(type)) bake(g);
   return g;
