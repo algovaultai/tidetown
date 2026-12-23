@@ -545,10 +545,10 @@ let started = false;
 // img: put a 3:2 picture in public/islands and name it here; without one the card shows a colour sketch
 const ISLANDS = [
   { id: 'sakura', name: 'Sakura Isle', desc: 'Gentle hills, a calm bay and cherry trees. Your first island.', open: true, img: 'islands/sakura.jpg', art: 'linear-gradient(160deg,#ffd6e2 0%,#9fd6c8 55%,#2c7f86 100%)' },
-  { id: 'lantern', name: 'Lantern Atoll', desc: 'A ring of reefs around a glowing lagoon.', art: 'linear-gradient(160deg,#ffcf8a 0%,#e26d5a 45%,#1d3b5a 100%)' },
-  { id: 'frost', name: 'Frost Peaks', desc: 'Snowy mountains and hot springs.', art: 'linear-gradient(160deg,#eef4fb 0%,#9fb8d6 50%,#3c5a7a 100%)' },
-  { id: 'bamboo', name: 'Bamboo Reach', desc: 'Misty valleys of bamboo and terraced rice.', art: 'linear-gradient(160deg,#d9efb0 0%,#6aa04a 50%,#2c4f3a 100%)' },
-  { id: 'ember', name: 'Ember Cove', desc: 'Black sand, a sleeping volcano and red maples.', art: 'linear-gradient(160deg,#ffb07a 0%,#a0402a 50%,#2a1a1a 100%)' },
+  { id: 'lantern', name: 'Lantern Atoll', desc: 'A ring of reefs around a glowing lagoon.', img: 'islands/lantern.jpg', art: 'linear-gradient(160deg,#ffcf8a 0%,#e26d5a 45%,#1d3b5a 100%)' },
+  { id: 'frost', name: 'Frost Peaks', desc: 'Snowy mountains and hot springs.', img: 'islands/frost.jpg', art: 'linear-gradient(160deg,#eef4fb 0%,#9fb8d6 50%,#3c5a7a 100%)' },
+  { id: 'bamboo', name: 'Bamboo Reach', desc: 'Misty valleys of bamboo and terraced rice.', img: 'islands/bamboo.jpg', art: 'linear-gradient(160deg,#d9efb0 0%,#6aa04a 50%,#2c4f3a 100%)' },
+  { id: 'ember', name: 'Ember Cove', desc: 'Black sand, a sleeping volcano and red maples.', img: 'islands/ember.jpg', art: 'linear-gradient(160deg,#ffb07a 0%,#a0402a 50%,#2a1a1a 100%)' },
 ];
 function startScreen() {
   const row = $('islands'); row.innerHTML = '';
