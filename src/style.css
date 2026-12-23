@@ -184,3 +184,32 @@ body:not(.playing) #hud, body:not(.playing) #dock { opacity: 0; pointer-events: 
 .isl-chip { transition: opacity .35s; }
 #visit { display: flex; flex-wrap: wrap; gap: 8px; }
 #menu .sheet-card { max-height: calc(100vh - 32px); overflow-y: auto; }
+/* close buttons */
+.sheet-card, .start-card, #opts, #brush { position: relative; } #opts, #brush { position: fixed; }
+.x-close { appearance: none; position: sticky; top: 0; float: right; margin: -4px -4px 0 10px; width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line); background: rgba(30,46,64,.95); color: var(--ink); font: 600 15px/1 inherit; font-family: inherit; cursor: pointer; z-index: 3; } .x-close:hover { background: rgba(255,255,255,.2); }
+.x-close.small { position: absolute; float: none; margin: 0; top: -12px; right: -8px; width: 30px; height: 30px; border-radius: 10px; font-size: 12px; }
+button:focus-visible, .island:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet-card { max-height: calc(100dvh - 24px); overflow-y: auto; } .sheet { z-index: 20; } #start { z-index: 18; } #toast { z-index: 40; } .start-card h2 { margin: 2px 0 14px; font-size: 24px; } #start-note:empty { display: none; } #start-note { margin-top: 10px; }
+.menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.passbar { appearance: none; width: 100%; text-align: left; display: flex; gap: 12px; align-items: center; margin-top: 16px; padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(255,210,122,.45); background: rgba(255,210,122,.1); color: var(--ink); font-family: inherit; cursor: pointer; } .passbar span { font-size: 24px; } .passbar b { font-size: 15px; } .passbar small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+/* title screen */
+#title { position: fixed; inset: 0; z-index: 14; display: flex; align-items: center; padding: 32px clamp(24px, 7vw, 110px); background: linear-gradient(90deg, rgba(7,16,27,.82) 0%, rgba(7,16,27,.5) 32%, rgba(7,16,27,0) 62%); transition: opacity .5s; } #title.hidden { display: none; }
+.t-mark { width: 62px; height: auto; fill: #e2553b; display: block; } .t-mark .wv { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; }
+#title h1 { margin: 10px 0 0; font-size: clamp(50px, 7.6vw, 100px); line-height: .98; font-weight: 800; letter-spacing: -.03em; text-shadow: 0 4px 40px rgba(0,0,0,.35); } .t-sub { margin: 12px 0 30px; font-size: 17px; color: rgba(244,248,251,.86); }
+#t-menu { display: flex; flex-direction: column; align-items: flex-start; } #t-menu button { appearance: none; border: 0; background: none; color: var(--ink); font-family: inherit; text-align: left; padding: 9px 18px 9px 0; cursor: pointer; border-radius: 8px; transition: transform .18s, color .18s; } #t-menu span { font-size: 25px; font-weight: 650; } #t-menu small { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; } #t-menu button:hover, #t-menu button:focus-visible { transform: translateX(10px); color: var(--accent); } #t-menu .gold span { color: var(--accent); }
+.t-foot { position: absolute; left: clamp(24px, 7vw, 110px); bottom: 14px; font-size: 12px; color: var(--muted); margin: 0; }
+@media (max-width: 900px) { #title { align-items: flex-end; padding-bottom: 54px; background: linear-gradient(0deg, rgba(7,16,27,.92) 0%, rgba(7,16,27,.66) 52%, rgba(7,16,27,0) 88%); } .t-sub { margin: 8px 0 16px; font-size: 15px; } #t-menu span { font-size: 21px; } #t-menu button { padding: 7px 14px 7px 0; } }
+@media (max-height: 640px) { .t-mark { display: none; } #title h1 { font-size: 46px; } .t-sub { margin: 6px 0 12px; } #t-menu span { font-size: 19px; } #t-menu button { padding: 5px 14px 5px 0; } }
+/* island pass */
+.pass-art { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 16px; clear: both; } .pass-art img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; }
+.passcard h2 { font-size: 28px; } #pass-why { color: var(--accent); } .pass-cost { display: flex; align-items: center; gap: 16px; margin: 12px 0 6px; } #pass-price { font-size: 54px; font-weight: 800; letter-spacing: -.03em; line-height: 1; } .pass-cost b { font-size: 14.5px; font-weight: 600; } .pass-cost small { display: block; color: var(--accent); font-size: 13px; margin-top: 3px; }
+.perk { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .perk span { font-size: 20px; width: 26px; } .perk b { font-size: 14.5px; } .perk small { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; margin-top: 2px; }
+.pass-foot { position: sticky; bottom: -22px; margin: 0 -22px -22px; padding: 14px 22px 16px; background: rgba(14,26,40,.97); border-top: 1px solid var(--line); } .pass-foot .tiny { text-align: center; margin: 8px 0 0; } .goldbtn { width: 100%; background: var(--accent); color: #2a1c05; font-size: 16px; padding: 14px; } .goldbtn:disabled { opacity: .6; cursor: default; }
+/* create your own */
+.own { display: grid; grid-template-columns: 190px 1fr; gap: 18px; } .own-map { display: flex; flex-direction: column; gap: 8px; } #map { width: 100%; aspect-ratio: 1; border-radius: 14px; display: block; } @media (max-width: 520px) { .own { grid-template-columns: 1fr; } #map { max-width: 210px; margin: 0 auto; } }
+/* photo mode */
+#photobar { position: fixed; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); display: none; gap: 8px; z-index: 12; } body.photo #photobar { display: flex; } body.photo :is(#hud, #dock, #chips, #btn-home, #opts, #brush, #selcard, #tooltip) { display: none !important; }
+@media (prefers-reduced-motion: reduce) { #t-menu button { transition: none; } #t-menu button:hover { transform: none; } }
+.own { grid-template-columns: 190px minmax(0, 1fr); } .own-set input[type=range] { min-width: 0; width: 100%; flex: 1; } .own-set .set { gap: 12px; } .own-set .namefield input { width: 100%; box-sizing: border-box; }
+@media (max-width: 520px) { .own { grid-template-columns: minmax(0, 1fr); } }
+.pass-art { padding-top: 10px; }

@@ -47,7 +47,7 @@
   <button id="btn-home">🏠 Back to my island</button>
   <div id="islsheet" class="sheet hidden"><div class="sheet-card">
     <img id="isl-img" alt="" /><h2 id="isl-name"></h2><p class="muted" id="isl-desc"></p><p class="muted" id="isl-note"></p>
-    <div class="row"><button class="btn" id="isl-go">Look closer</button><button class="btn ghost" id="isl-close">Close</button></div>
+    <div class="row"><button class="btn" id="isl-pass" data-pass>Get Island Pass</button><button class="btn ghost" id="isl-go">Look closer</button><button class="btn ghost" id="isl-close">Close</button></div>
   </div></div>
   <div id="levelup" role="status"></div>
   <div id="levels" class="sheet hidden"><div class="sheet-card wide">
@@ -73,20 +73,17 @@
     <div class="sheet-card">
       <h2>Tidetown</h2>
       <p class="muted">Grow your island town. Pick a region, then drag on the land to build anything from a cottage to a mansion. Roads connect homes to schools, hospitals, post and deliveries. Homes with harmony and good services earn stars.</p>
-      <h3>Save slots</h3>
+      <h3>This island</h3>
       <div id="slots"></div>
       <h3>Visit other islands</h3>
       <div id="visit"></div>
       <h3>Cloud save</h3>
       <div id="cloud"></div>
-      <div class="pass">
-        <div class="pass-title">Island Pass <span class="soon">coming soon</span></div>
-        <div class="muted">One payment, yours forever: new islands, landmark buildings, more save slots and photo mode.</div>
-      </div>
-      <div class="row">
-        <button class="btn ghost" id="btn-settings">Settings</button>
-        <button class="btn" id="btn-new">New island</button>
-        <button class="btn ghost" id="btn-close">Back to game</button>
+      <button class="passbar" data-pass><span>🏝️</span><div><b>Island Pass</b><small>4 islands, unlimited worlds, create your own. $12 once.</small></div></button>
+      <div class="menu-grid">
+        <button class="btn ghost" id="btn-new">New island</button><button class="btn ghost" id="btn-worlds">My worlds</button>
+        <button class="btn ghost" id="btn-photo">Photo mode</button><button class="btn ghost" id="btn-settings">Settings</button>
+        <button class="btn ghost" id="btn-title">Title screen</button><button class="btn" id="btn-close" onclick="document.getElementById('menu').classList.add('hidden')">Back to game</button>
       </div>
       <p class="tiny">WASD or arrows to move, Q and E to turn, R and F to zoom, space to pause. Change controls in Settings.<br/>Open source on GitHub.</p>
     </div>
@@ -119,19 +116,61 @@
     </div>
   </div>
 
+  <div id="title" class="hidden">
+    <div class="t-col">
+      <svg class="t-mark" viewBox="0 0 64 44" aria-hidden="true"><path d="M6 9 Q32 15 58 9 L59.500 14 Q32 20 4.500 14 Z M11 21 H53 V25 H11 Z M16 17 H21 V37 H16 Z M43 17 H48 V37 H43 Z M30 17 H34 V22 H30 Z"/><path class="wv" d="M2 40 q5 -5 10 0 t10 0 t10 0 t10 0 t10 0 t10 0"/></svg>
+      <h1>Tidetown</h1>
+      <p class="t-sub">Build a town. Grow an island. Take your time.</p>
+      <nav id="t-menu" aria-label="Main menu">
+        <button id="t-continue"><span>Continue</span><small></small></button>
+        <button id="t-play"><span>Start game</span></button>
+        <button id="t-worlds"><span>My worlds</span></button>
+        <button id="t-create"><span>Create an island</span></button>
+        <button id="t-pass" data-pass class="gold"><span>Island Pass</span><small>Lifetime access, $12</small></button>
+        <button id="t-settings"><span>Settings</span></button>
+      </nav>
+    </div>
+    <p class="t-foot">An AlgoVault game. Free and open source.</p>
+  </div>
+
   <div id="start" class="hidden">
     <div class="start-card">
-      <div class="start-title">Tidetown</div>
-      <div class="start-sub">A calm island to grow, one cherry tree at a time.</div>
+      <h2>Choose your island</h2>
       <div id="islands"></div>
       <label class="namefield"><span>Name your island</span><input id="island-name" maxlength="32" placeholder="Sakura Isle" /></label>
-      <div class="row">
-        <button class="btn" id="btn-continue">Continue</button>
-        <button class="btn ghost" id="btn-start">Start</button>
-      </div>
-      <p class="tiny">More islands are coming with the Island Pass. Tidetown is free and open source.</p>
+      <p class="muted" id="start-note"></p>
+      <div class="row"><button class="btn" id="btn-start">Start</button></div>
     </div>
   </div>
+
+  <div id="worlds" class="sheet hidden"><div class="sheet-card">
+    <h2>My worlds</h2><p class="muted" id="world-note"></p><div id="world-list"></div>
+    <div class="row"><button class="btn" id="world-new">New island</button><button class="btn ghost" id="world-create">Create your own</button></div>
+  </div></div>
+
+  <div id="create" class="sheet hidden"><div class="sheet-card wide">
+    <h2>Create your own island</h2>
+    <div class="own"><div class="own-map"><canvas id="map" width="240" height="240"></canvas><button class="btn small ghost" id="own-shuffle">Try another shape</button></div>
+    <div class="own-set">
+      <label class="set">Size<input id="own-size" type="range" min="0.7" max="1.15" step="0.05" value="1" /></label>
+      <label class="set">Mountains<input id="own-hills" type="range" min="0" max="5" step="1" value="2" /></label>
+      <label class="set">Mountain height<input id="own-height" type="range" min="0.4" max="1.3" step="0.1" value="1" /></label>
+      <label class="set">Ragged coast<input id="own-coast" type="range" min="0.2" max="1.7" step="0.1" value="1" /></label>
+      <label class="set check"><input id="own-lagoon" type="checkbox" /> Lagoon</label>
+      <label class="namefield"><span>Name</span><input id="own-name" maxlength="32" placeholder="My island" /></label>
+    </div></div>
+    <div class="row"><button class="btn" id="own-go">Create and play</button></div>
+  </div></div>
+
+  <div id="pass" class="sheet hidden"><div class="sheet-card wide passcard">
+    <div class="pass-art"><img src="islands/lantern.jpg" alt="Lantern Atoll" /><img src="islands/frost.jpg" alt="Frost Peaks" /><img src="islands/bamboo.jpg" alt="Bamboo Reach" /><img src="islands/ember.jpg" alt="Ember Cove" /></div>
+    <h2>Island Pass</h2><p class="muted" id="pass-why"></p>
+    <div class="pass-cost"><span id="pass-price">$12</span><div><b>USD, one payment. Lifetime access.</b><small id="pass-later"></small></div></div>
+    <div id="pass-perks"></div>
+    <div class="pass-foot"><button class="btn goldbtn" id="pass-buy"></button><p class="tiny" id="pass-note"></p></div>
+  </div></div>
+
+  <div id="photobar"><button class="btn small" id="photo-save">Save photo</button><button class="btn small ghost" id="photo-done">Done</button></div>
 
   <script type="module" src="./src/main.js"></script>
 </body>

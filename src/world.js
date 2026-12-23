@@ -13,7 +13,7 @@ export const SIZE = N * TILE + 24;   // terrain mesh covers the map plus a sea m
 export const SEG = N * 4;            // terrain grid cells per side
 export const G = SEG + 1;            // terrain grid points per side
 export const STEP = SIZE / SEG;
-export const MIN_H = -3, MAX_H = 9;
+export const MIN_H = -3, MAX_H = 14;
 
 // Small seeded random numbers so every island is different but repeatable from its seed.
 export function rng(seed) {
@@ -40,22 +40,23 @@ export function tileToWorld(i, j) { return new THREE.Vector3(-HALF + (i + 0.5) *
 export function worldToTile(x, z) { return [Math.floor((x + HALF) / TILE), Math.floor((z + HALF) / TILE)]; }
 
 // The starting island: a ragged coast, a flat plateau to build on, and two hills.
-function makeShape(seed) {
-  const noise = makeNoise(seed), r = rng(seed + 7);
-  const R = HALF * 0.8;
+// o: size 0.7..1.15, hills 0..5, height 0.4..1.3, coast 0.2..1.7 (how ragged), lagoon true/false
+export const SHAPE = { size: 1, hills: 2, height: 1, coast: 1, lagoon: false };
+export function makeShape(seed, opts) {
+  const o = { ...SHAPE, ...opts }, noise = makeNoise(seed), r = rng(seed + 7), R = HALF * 0.8 * o.size;
   const hills = [];
-  for (let k = 0; k < 2; k++) { const a = r() * Math.PI * 2 + k * 2.6, d = R * (0.42 + r() * 0.15); hills.push([Math.cos(a) * d, Math.sin(a) * d, R * (k ? 0.11 : 0.15), k ? 4.5 : 7]); }
-  const shape = (x, z) => {
-    const d = Math.hypot(x, z) / R, a = Math.atan2(z, x);
-    return 1 - d + noise(Math.cos(a) * 1.3 + 3, Math.sin(a) * 1.3 + 3, 3) * 0.55 + noise(x * 0.05, z * 0.05, 3) * 0.12;
-  };
+  for (let k = 0; k < o.hills; k++) { const a = r() * Math.PI * 2 + k * 2.6, d = R * (0.42 + r() * 0.15); hills.push([Math.cos(a) * d, Math.sin(a) * d, R * (k ? 0.11 : 0.15), (k ? 4.5 : 7) * o.height]); }
+  const la = r() * Math.PI * 2, lx = Math.cos(la) * R * 0.34, lz = Math.sin(la) * R * 0.34, lr = R * 0.3;
+  const shape = (x, z) => { const d = Math.hypot(x, z) / R, a = Math.atan2(z, x); return 1 - d + (noise(Math.cos(a) * 1.3 + 3, Math.sin(a) * 1.3 + 3, 3) * 0.55 + noise(x * 0.05, z * 0.05, 3) * 0.12) * o.coast; };
   const hill = (x, z) => { let h = 0; for (const [hx, hz, w, top] of hills) { const g = Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (2 * w * w)); h = Math.max(h, g * (top + noise(x * 0.15, z * 0.15, 3) * 3)); } return h; };
-  return (x, z) => {
+  const land = (x, z) => {
     const s = shape(x, z);
     if (s > 0.12) { const h = hill(x, z); return LAND_Y + (h > 0.35 ? h : 0); }
     if (s > -0.06) { const t = (s + 0.06) / 0.18; return -1.4 + t * t * (3 - 2 * t) * (LAND_Y + 1.4); }
     return Math.max(-14, -1.4 + s * 14);
   };
+  if (!o.lagoon) return land;
+  return (x, z) => { const y = land(x, z), d = (Math.hypot(x - lx, z - lz) + noise(x * 0.12, z * 0.12, 3) * 6) / lr; return d >= 1 ? y : THREE.MathUtils.lerp(Math.min(y, -2), y, THREE.MathUtils.smoothstep(d, 0.55, 1)); };
 }
 
 // A tiling normal map for water, drawn in code so the game needs no image files.
@@ -120,12 +121,13 @@ function nightSky(scene) {
   };
 }
 
-export function createWorld(renderer, scene, seed, savedHeights) {
-  const shapeH = makeShape(seed);
+export function createWorld(renderer, scene, seed, savedHeights, shapeOpts) {
+  const shapeH = makeShape(seed, shapeOpts);
   // ---- height grid ----
   const H = new Float32Array(G * G);
-  if (savedHeights && savedHeights.length === G * G) H.set(savedHeights);
-  else for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) H[j * G + i] = shapeH(-SIZE / 2 + i * STEP, -SIZE / 2 + j * STEP);
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) H[j * G + i] = shapeH(-SIZE / 2 + i * STEP, -SIZE / 2 + j * STEP);
+  const H0 = H.slice(); // the island before anyone reshaped it: saves only keep what changed
+  const early = typeof savedHeights === 'function' ? savedHeights(H0) : savedHeights; if (early && early.length === G * G) H.set(early);
   const heightAt = (x, z) => {
     const fx = THREE.MathUtils.clamp((x + SIZE / 2) / STEP, 0, SEG - 0.001), fz = THREE.MathUtils.clamp((z + SIZE / 2) / STEP, 0, SEG - 0.001);
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * G + i;
@@ -331,7 +333,7 @@ export function createWorld(renderer, scene, seed, savedHeights) {
   }
 
   return {
-    kinds, tileY, H, heightAt, terrain, grass, water, sky, sun, state, night,
+    kinds, tileY, H, H0, heightAt, terrain, grass, water, sky, sun, state, night,
     setTime, terraform, flatten, commitTerrain, heightTex,
     update(dt, camera) {
       water.material.uniforms.time.value += dt * (0.6 + state.cloud * 0.8);

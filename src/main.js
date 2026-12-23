@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { createWorld, worldToTile, tileToWorld, waterNormals, N, TILE, G } from './world.js';
+import { createWorld, worldToTile, tileToWorld, waterNormals, makeShape, SHAPE, HALF, N, TILE, G } from './world.js';
 import { createCity } from './city.js';
 import { TYPES, STYLES, TIER_NAME, tierOf, specOf, makeBuilding, setNight, mapleMat } from './buildings.js';
 import { LEVELS, progress, reward } from './levels.js';
@@ -20,8 +20,10 @@ import { createEnv, SEASONS } from './env.js';
 import { createAudio } from './audio.js';
 import { createCloud } from './cloud.js';
 import { createNeighbours } from './neighbours.js';
+import { PASS, PERKS, hasPass, previewIslands } from './pass.js';
 
-const SLOT_KEY = 'tidetown.slot1', SET_KEY = 'tidetown.settings';
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del: k => { try { localStorage.removeItem(k); } catch {} } };
+const SLOT_KEY = 'tidetown.' + (store.get('tidetown.active') || 'slot1'), SET_KEY = 'tidetown.settings';
 const $ = id => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -64,10 +66,13 @@ if (saved && saved.n !== N) { oldSave = true; saved = null; }
 const params = new URLSearchParams(location.search);
 const seed = saved?.seed ?? (Number(params.get('seed')) || Math.floor(Math.random() * 1e9));
 const decodeHeights = s => { try { const bin = atob(s), a = new Int16Array(bin.length / 2); for (let i = 0; i < a.length; i++) a[i] = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8); return Float32Array.from(a, v => v / 400); } catch { return null; } };
-const encodeHeights = H => { const a = Int16Array.from(H, v => Math.round(v * 400)), u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+// Reshaped land is saved as the difference from the original island: "count of unchanged points, then changed values".
+const encodeDiff = (H, H0) => { const out = []; let k = 0; while (k < H.length) { let z = 0; while (k < H.length && Math.abs(H[k] - H0[k]) < 0.002) { z++; k++; } const run = []; while (k < H.length && Math.abs(H[k] - H0[k]) >= 0.002) run.push(Math.round((H[k++] - H0[k - 1]) * 200).toString(36)); out.push(z.toString(36) + (run.length ? ',' + run.join(',') : '')); } return 'd:' + out.join(';'); };
+const decodeDiff = (t, H0) => { try { const H = H0.slice(); let k = 0; for (const part of t.slice(2).split(';')) { const [z, ...run] = part.split(','); k += parseInt(z, 36) || 0; for (const v of run) { H[k] = H0[k] + parseInt(v, 36) / 200; k++; } } return H; } catch { return null; } };
 
+if (hasPass) for (const k of ['pagoda', 'pavilion']) TYPES[k].locked = false;
 warmSakura();
-const world = createWorld(renderer, scene, seed, saved?.heights ? decodeHeights(saved.heights) : null);
+const world = createWorld(renderer, scene, seed, saved?.heights ? (saved.heights.startsWith('d:') ? H0 => decodeDiff(saved.heights, H0) : decodeHeights(saved.heights)) : null, saved?.shape);
 let terraformed = !!saved?.heights;
 let islandName = saved?.name || 'Sakura Isle';
 const env = createEnv(scene);
@@ -175,7 +180,7 @@ function toolButton(key) {
   b.innerHTML = `<span class="ico" style="background:${T.color}33">${T.icon}</span><span class="name">${T.name}</span><span class="price">${price}</span>${T.locked ? '<span class="lock">PASS</span>' : ''}<span class="soonlock"></span>`;
   b.title = T.tip || '';
   b.onclick = () => {
-    if (T.locked) return toast('Landmarks come with the Island Pass, coming soon');
+    if (T.locked) return openPass(`${T.name} comes with the Island Pass.`);
     if (!city.unlocked(key)) return toast(`${T.name} opens at town level ${T.lvl}`);
     pickTool(key);
   };
@@ -415,7 +420,7 @@ $('brush-strength').oninput = e => { brush.strength = Number(e.target.value); };
 // ---------- keyboard and edge scrolling ----------
 const keys = new Set();
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || !started || sheets().length) return;
   keys.add(e.key.toLowerCase());
   if (e.key.toLowerCase() === 't') turnPlan();
   if (e.key === 'Escape') { select(null); pickTool('look'); }
@@ -477,7 +482,7 @@ const speeds = [1, 3, 8, 0]; let speedI = 0;
 $('btn-speed').onclick = () => { speedI = (speedI + 1) % speeds.length; $('btn-speed').textContent = speeds[speedI] ? speeds[speedI] + 'x' : '❚❚'; };
 
 // ---------- saving ----------
-function snapshot() { return { seed, name: islandName, savedAt: Date.now(), ...city.serialize(), heights: terraformed ? encodeHeights(world.H) : undefined }; }
+function snapshot() { return { seed, name: islandName, savedAt: Date.now(), ...city.serialize(), shape: saved?.shape, heights: terraformed ? encodeDiff(world.H, world.H0) : undefined }; }
 function save(silent) {
   try { localStorage.setItem(SLOT_KEY, JSON.stringify(snapshot())); if (!silent) toast('Saved'); }
   catch { toast('Could not save in this browser'); }
@@ -489,17 +494,80 @@ addEventListener('beforeunload', () => started && save(true));
 
 function slots() {
   const el = $('slots'); el.innerHTML = '';
-  let d = null; try { d = JSON.parse(localStorage.getItem(SLOT_KEY) || 'null'); } catch {}
+  let d = null; try { d = JSON.parse(store.get(SLOT_KEY) || 'null'); } catch {}
   const row = document.createElement('div'); row.className = 'slot';
-  row.innerHTML = `<div class="meta">${islandName}<small>${d ? `Day ${d.day} · ${d.people} people · saved ${new Date(d.savedAt).toLocaleString()}` : 'Not saved yet'}</small></div>`;
+  row.innerHTML = `<div class="meta"><span></span><small>${d ? `Day ${d.day ?? 1} · ${d.people ?? 0} people · saved ${new Date(d.savedAt).toLocaleString()}` : 'Not saved yet'}</small></div>`; row.querySelector('span').textContent = islandName;
   const b = document.createElement('button'); b.className = 'btn small'; b.textContent = 'Save'; b.onclick = () => { save(false); slots(); };
   row.appendChild(b); el.appendChild(row);
-  for (const n of [2, 3]) { const l = document.createElement('div'); l.className = 'slot locked'; l.innerHTML = `<div class="meta">Slot ${n}<small>More save slots with the Island Pass</small></div>`; el.appendChild(l); }
 }
-$('btn-menu').onclick = () => { slots(); cloud.render(); $('menu').classList.remove('hidden'); };
-$('btn-close').onclick = () => $('menu').classList.add('hidden');
-$('btn-new').onclick = () => { if (confirm('Start a new island? This island will be replaced.')) newIsland(); };
-function newIsland() { localStorage.removeItem(SLOT_KEY); started = false; removeEventListener('beforeunload', save); location.href = location.pathname + '?new=1&seed=' + Math.floor(Math.random() * 1e9); }
+
+// ---------- opening and closing menus: every one has a close button, and closes with Esc or a click outside ----------
+const sheets = () => [...document.querySelectorAll('.sheet, #start')].filter(s => !s.classList.contains('hidden'));
+const openSheet = id => $(id).classList.remove('hidden'), closeSheet = id => $(id).classList.add('hidden');
+for (const s of document.querySelectorAll('.sheet, #start')) {
+  const x = document.createElement('button'); x.className = 'x-close'; x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.textContent = '✕'; x.onclick = () => s.classList.add('hidden');
+  s.firstElementChild.prepend(x); s.addEventListener('pointerdown', e => { if (e.target === s) s.classList.add('hidden'); });
+}
+for (const id of ['opts', 'brush']) { const x = document.createElement('button'); x.className = 'x-close small'; x.type = 'button'; x.setAttribute('aria-label', 'Close and put the tool away'); x.textContent = '✕'; x.onclick = () => pickTool('look'); $(id).prepend(x); }
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; const s = sheets().pop() || (document.body.classList.contains('photo') ? 'photo' : null); if (!s) return; e.stopImmediatePropagation(); s === 'photo' ? photo(false) : s.classList.add('hidden'); }, true);
+
+$('btn-menu').onclick = () => { slots(); cloud.render(); openSheet('menu'); };
+$('btn-new').onclick = () => { closeSheet('menu'); openSelect(); };
+$('btn-title').onclick = () => { save(true); go(); };
+$('btn-worlds').onclick = () => { closeSheet('menu'); worldList(); };
+$('btn-photo').onclick = () => { closeSheet('menu'); hasPass ? photo(true) : openPass('Photo mode comes with the Island Pass.'); };
+
+// ---------- worlds ----------
+// Reload into the active world, keeping any preview flag. next: 'play' starts it straight away, 'select' opens the island list.
+function go(next) { started = false; if (next) sessionStorage.setItem('tidetown.next', next); const u = params.get('unlock'); location.href = location.pathname + (u ? '?unlock=' + u : ''); }
+function worldKeys() { const o = []; for (let k = 0; k < localStorage.length; k++) { const n = localStorage.key(k); if (n === 'tidetown.slot1' || n.startsWith('tidetown.world.')) { try { const d = JSON.parse(localStorage.getItem(n)); if (d) o.push([n, d]); } catch {} } } return o.sort((a, b) => (b[1].savedAt || 0) - (a[1].savedAt || 0)); }
+function createWorldSave({ name, seed: sd, shape }) {
+  if (started) save(true); let key = SLOT_KEY; if (hasPass && worldKeys().length) key = 'tidetown.world.' + Date.now().toString(36);
+  if (!store.set(key, JSON.stringify({ v: 4, n: N, seed: sd ?? Math.floor(Math.random() * 1e9), name, shape, savedAt: Date.now() }))) return toast('This browser has no room left for another world. Delete one first.', 3600);
+  store.set('tidetown.active', key.slice(9)); go('play');
+}
+function worldList() {
+  if (started) save(true); const el = $('world-list'); el.innerHTML = ''; const all = worldKeys();
+  for (const [key, d] of all) {
+    const now = key === SLOT_KEY, row = document.createElement('div'); row.className = 'slot'; row.innerHTML = `<div class="meta"><span></span><small>${now ? 'Playing now · ' : ''}Day ${d.day ?? 1} · ${d.people ?? 0} people${d.shape ? ' · your own island' : ''}</small></div>`; row.querySelector('span').textContent = d.name || 'Island';
+    const p = document.createElement('button'); p.className = 'btn small'; p.textContent = 'Play'; p.onclick = () => { if (now) { closeSheet('worlds'); if (!started) begin(); return; } store.set('tidetown.active', key.slice(9)); go('play'); };
+    const x = document.createElement('button'); x.className = 'btn small ghost'; x.textContent = 'Delete'; x.onclick = () => { if (!confirm(`Delete ${d.name || 'this island'} for good? This cannot be undone.`)) return; store.del(key); if (now) { store.del('tidetown.active'); go(); } else worldList(); };
+    row.append(p, x); el.appendChild(row);
+  }
+  if (!all.length) el.innerHTML = '<p class="muted">No islands yet. Start your first one.</p>';
+  $('world-note').textContent = hasPass ? 'Your Island Pass gives you as many worlds as you like.' : 'The free game keeps one island. The Island Pass gives you unlimited worlds.'; openSheet('worlds');
+}
+$('world-new').onclick = () => { if (!hasPass && worldKeys().length) return openPass('More worlds come with the Island Pass.'); closeSheet('worlds'); openSelect(); };
+$('world-create').onclick = () => { closeSheet('worlds'); openCreate(); };
+
+// ---------- create your own island ----------
+const own = { ...SHAPE, seed: 1 };
+function drawMap() {
+  const c = $('map'), S = c.width, x = c.getContext('2d'), im = x.createImageData(S, S), f = makeShape(own.seed, own), span = HALF * 2.3, at = (a, b) => f((a / S - 0.5) * span, (b / S - 0.5) * span); let prev = new Float32Array(S);
+  for (let b = 0; b < S; b++) { let left = 0; const row = new Float32Array(S); for (let a = 0; a < S; a++) { const y = (row[a] = at(a, b)), lit = Math.max(-0.35, Math.min(0.35, ((y - left) + (y - prev[a])) * 0.35)); left = y; const m = (p, q, t) => p.map((v, k) => v + (q[k] - v) * Math.max(0, Math.min(1, t))); const col = y < -0.05 ? m([110, 190, 190], [22, 74, 92], -y / 5) : y < 0.45 ? [232, 212, 164] : y < 1.4 ? [104, 156, 74] : m([92, 138, 66], [150, 142, 130], (y - 2) / 6); const k = (b * S + a) * 4, g = y < 0 ? 1 : 1 + lit; im.data[k] = col[0] * g; im.data[k + 1] = col[1] * g; im.data[k + 2] = col[2] * g; im.data[k + 3] = 255; } prev = row; }
+  x.putImageData(im, 0, 0);
+}
+let mapT = 0; const mapSoon = () => { cancelAnimationFrame(mapT); mapT = requestAnimationFrame(drawMap); };
+for (const k of ['size', 'hills', 'height', 'coast', 'lagoon']) $('own-' + k).oninput = e => { own[k] = k === 'lagoon' ? e.target.checked : Number(e.target.value); mapSoon(); };
+function openCreate() { if (!hasPass) return openPass('Creating your own islands comes with the Island Pass.'); own.seed = Math.floor(Math.random() * 1e9); openSheet('create'); mapSoon(); }
+$('own-shuffle').onclick = () => { own.seed = Math.floor(Math.random() * 1e9); mapSoon(); };
+$('own-go').onclick = () => { const { seed: sd, ...shape } = own; createWorldSave({ name: ($('own-name').value || 'My island').trim().slice(0, 32), seed: sd, shape }); };
+
+// ---------- photo mode ----------
+function photo(on) { document.body.classList.toggle('photo', on); if (on) { select(null); pickTool('look'); } }
+$('photo-done').onclick = () => photo(false);
+$('photo-save').onclick = () => { frame(0); const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = `${islandName.replace(/[^\p{L}\p{N} _-]/gu, '') || 'Tidetown'}.png`; a.click(); toast('Photo saved'); };
+
+// ---------- the Island Pass ----------
+function openPass(why) {
+  $('pass-why').textContent = why || ''; $('pass-why').style.display = why ? '' : 'none'; $('pass-price').textContent = `$${PASS.price}`;
+  const end = PASS.ends ? new Date(PASS.ends + 'T23:59:59') : null, left = end ? Math.ceil((end - Date.now()) / 864e5) : 0;
+  $('pass-later').textContent = PASS.laterPrice ? `Goes up to $${PASS.laterPrice}${end && left > 0 ? ` after ${end.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}. ${left} day${left > 1 ? 's' : ''} left` : ' later'}` : 'Founder price. It goes up later.';
+  $('pass-perks').innerHTML = PERKS.map(([i, t, d]) => `<div class="perk"><span>${i}</span><div><b>${t}</b><small>${d}</small></div></div>`).join('');
+  $('pass-buy').textContent = hasPass ? 'You have the Island Pass' : `Get Island Pass for $${PASS.price}`; $('pass-buy').disabled = hasPass; $('pass-note').textContent = hasPass ? 'Everything here is open. Enjoy.' : PASS.checkout ? 'Secure checkout opens in a new tab.' : 'Checkout is not open yet. It is coming soon.'; openSheet('pass');
+}
+$('pass-buy').onclick = () => { if (PASS.checkout) window.open(PASS.checkout, '_blank', 'noopener'); else toast('Checkout opens soon', 2600); };
+document.querySelectorAll('[data-pass]').forEach(b => (b.onclick = () => openPass()));
 
 // ---------- town levels ----------
 function levelRows() {
@@ -531,7 +599,7 @@ bindSetting('set-season', 'season', 'value', () => (env.st.override.season = set
 bindSetting('set-weather', 'weather', 'value', () => { env.st.override.weather = settings.weather; env.st.nextRoll = 0; });
 bindSetting('set-sound', 'sound', 'checked', () => { audio.unlock(); audio.set(settings.sound, settings.volume); });
 bindSetting('set-volume', 'volume', 'value', () => audio.set(settings.sound, settings.volume));
-$('btn-settings').onclick = () => { $('menu').classList.add('hidden'); $('settings').classList.remove('hidden'); };
+$('btn-settings').onclick = () => { closeSheet('menu'); openSheet('settings'); };
 $('btn-settings-hud').onclick = () => $('settings').classList.remove('hidden');
 $('btn-settings-close').onclick = () => $('settings').classList.add('hidden');
 
@@ -556,6 +624,7 @@ const ISLANDS = [
 // An island is owned when the player has the Island Pass. Payments are not connected yet, so nothing is owned by default.
 // To see a bridge while developing, add ?unlock=lantern (or several: lantern,frost,bamboo,ember) to the address.
 const owned = new Set((params.get('unlock') || '').split(',').filter(id => near.list[id]));
+if (hasPass) Object.keys(near.list).forEach(id => owned.add(id));
 function unlockIsland(id) { // call this after a purchase
   owned.add(id); near.open(id); const o = near.list[id]; flyTo(o.dir.clone().multiplyScalar(62), 46); toast(`The bridge to ${ISLANDS.find(x => x.id === id).name} is rising`, 4200); paintChips(); audio.click(392, 0.6, 'sine');
 }
@@ -580,43 +649,52 @@ function placeChips() {
 }
 function islandSheet(isl) {
   const o = owned.has(isl.id); $('isl-img').src = isl.img; $('isl-name').textContent = isl.name; $('isl-desc').textContent = isl.desc;
-  $('isl-note').textContent = o ? 'The bridge is open and villagers walk across it.' : 'Unlock it with the Island Pass, coming soon. A bridge will then rise from the sea and join it to your island.';
+  $('isl-note').textContent = o ? 'The bridge is open and villagers walk across it.' : 'Unlock it with the Island Pass. A bridge then rises from the sea and joins it to your island.'; $('isl-pass').style.display = o ? 'none' : '';
   $('isl-go').onclick = () => { $('islsheet').classList.add('hidden'); flyTo(near.list[isl.id].pos, 52); }; $('islsheet').classList.remove('hidden');
 }
 for (const isl of ISLANDS) if (near.list[isl.id]) { const b = document.createElement('button'); b.className = 'btn small ghost'; b.textContent = isl.name; b.onclick = () => { $('menu').classList.add('hidden'); flyTo(near.list[isl.id].pos, 52); }; $('visit').appendChild(b); }
 $('isl-close').onclick = () => $('islsheet').classList.add('hidden');
 $('btn-home').onclick = () => flyTo(new THREE.Vector3(0, 0.6, 0), 42);
 
-function startScreen() {
+// ---------- title screen ----------
+function titleScreen() {
+  $('t-continue').style.display = saved ? '' : 'none'; $('t-continue').querySelector('span').textContent = 'Continue'; $('t-continue').querySelector('small').textContent = saved ? `${islandName} · Day ${city.s.day} · ${Math.floor(city.s.people)} people` : '';
+  $('t-play').querySelector('span').textContent = saved ? 'New island' : 'Start game'; $('title').classList.remove('hidden');
+}
+$('t-continue').onclick = () => { $('island-name').value = islandName; begin(); };
+$('t-play').onclick = () => openSelect();
+$('t-worlds').onclick = () => worldList();
+$('t-create').onclick = () => openCreate();
+$('t-settings').onclick = () => openSheet('settings');
+$('title').addEventListener('keydown', e => { const b = [...$('t-menu').children].filter(x => x.style.display !== 'none'), k = b.indexOf(document.activeElement), d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d) return; e.preventDefault(); b[(k + d + b.length) % b.length].focus(); });
+addEventListener('keydown', e => { if (!started && !sheets().length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) && !$('title').contains(document.activeElement)) { e.preventDefault(); [...$('t-menu').children].find(x => x.style.display !== 'none').focus(); } });
+
+// ---------- choose an island ----------
+function openSelect() {
   const row = $('islands'); row.innerHTML = '';
   for (const isl of ISLANDS) {
     const c = document.createElement('div'); c.className = 'island' + (isl.open ? ' open selected' : ' locked');
-    c.innerHTML = `<div class="art" style="background:${isl.art}">${isl.img ? `<img src="${isl.img}" alt="${isl.name}" />` : `<svg viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M0 40 L0 30 Q 18 ${14 + isl.id.length} 34 24 T 62 ${16 + isl.id.length % 5} T 100 28 L100 40 Z" fill="rgba(255,255,255,.28)"/></svg>`}${isl.open ? '' : '<span class="lockbadge">🔒 Island Pass</span>'}</div><div class="iname">${isl.name}</div><div class="idesc">${isl.desc}</div>`;
-    c.onclick = () => { if (!isl.open) toast(`${isl.name} comes with the Island Pass, coming soon`); };
+    c.innerHTML = `<div class="art" style="background:${isl.art}">${isl.img ? `<img src="${isl.img}" alt="${isl.name}" />` : ''}${isl.open ? '' : `<span class="lockbadge">${hasPass ? '🌉 Bridge open' : '🔒 Island Pass'}</span>`}</div><div class="iname">${isl.name}</div><div class="idesc">${isl.desc}</div>`;
+    c.onclick = () => { if (!isl.open) hasPass ? toast(`Reach ${isl.name} by its bridge from your own island`, 3000) : openPass(`${isl.name} comes with the Island Pass.`); };
     row.appendChild(c);
   }
-  $('island-name').value = islandName;
-  const hasSave = !!saved;
-  $('btn-continue').style.display = hasSave ? '' : 'none';
-  $('btn-continue').textContent = `Continue ${islandName}`;
-  $('btn-start').textContent = hasSave ? 'Start a new island' : 'Start';
-  $('start').classList.remove('hidden');
+  const fresh = !saved && !started, replace = !fresh && !hasPass && worldKeys().length;
+  $('island-name').value = fresh ? islandName : ''; $('island-name').placeholder = 'Sakura Isle'; $('start-note').textContent = replace ? `The free game keeps one island, so this replaces ${islandName}.` : ''; $('btn-start').textContent = 'Start';
+  $('btn-start').onclick = () => { if (fresh) return begin(); if (replace && !confirm(`Start a new island? ${islandName} will be replaced and cannot be brought back.`)) return; createWorldSave({ name: ($('island-name').value || 'Sakura Isle').trim().slice(0, 32) }); };
+  openSheet('start'); $('island-name').focus();
 }
 function begin() {
   islandName = ($('island-name').value || 'Sakura Isle').trim().slice(0, 32);
   $('brand').textContent = islandName;
-  $('start').classList.add('hidden');
+  closeSheet('start'); $('title').classList.add('hidden'); camera.clearViewOffset();
   document.body.classList.add('playing');
   started = true; intro = 0;
   audio.unlock(); audio.set(settings.sound, settings.volume);
   save(true);
   if (!saved) setTimeout(() => toast('Pick a category below, then a tool. Drag to draw paths, or to size a home.', 4200), 2600);
 }
-$('btn-continue').onclick = () => { $('island-name').value = islandName; begin(); };
-$('btn-start').onclick = () => { if (saved && !params.get('new')) { if (confirm('Start a new island? Your current island will be replaced.')) newIsland(); return; } begin(); };
-$('island-name').addEventListener('keydown', e => { if (e.key === 'Enter') $(saved ? 'btn-continue' : 'btn-start').click(); });
+$('island-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-start').click(); });
 $('brand').textContent = islandName;
-if (params.get('new')) { saved = null; }
 
 // ---------- loop ----------
 addEventListener('resize', () => {
@@ -636,7 +714,7 @@ function frame(dtIn) {
   const gm = started ? dt * speeds[speedI] : dt * 0.4;
   city.update(dt, gm, elapsed);
   env.update({ day: city.s.day, hour: city.s.hour, dtGame: gm / 60, dt, camera, target: controls.target, petals, maple: mapleMat });
-  world.setTime(city.s.hour, env.st.cloud);
+  world.setTime(started ? city.s.hour : 16.9, started ? env.st.cloud : 0); // golden hour behind the title
   world.update(dt, camera);
   flow.setRain(env.st.rain);
   flow.update(dt);
@@ -665,7 +743,8 @@ function frame(dtIn) {
   cine.uniforms.uBlur.value = settings.tiltShift ? THREE.MathUtils.clamp((camera.position.distanceTo(controls.target) - 10) / 60, 0.2, 1) : 0;
 
   if (!started) { // the island turns slowly behind the start screen
-    const a = elapsed * 0.05; camera.position.set(Math.cos(a) * 95, 62, Math.sin(a) * 95); controls.target.set(0, 0, 0); camera.lookAt(0, 0, 0);
+const a = 0.7 + elapsed * 0.035; camera.position.set(Math.cos(a) * 40, innerWidth > 900 ? 17 : 27, Math.sin(a) * 40); controls.target.set(0, 0, 0); camera.lookAt(0, 1.5, 0);
+    if (innerWidth > 900) camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.17, 0, innerWidth, innerHeight); else camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.2, innerWidth, innerHeight);
   } else if (intro >= 0 && intro < 1) {
     intro = Math.min(1, intro + dt * 0.45); const e = 1 - Math.pow(1 - intro, 3);
     camera.position.lerpVectors(camera.position.clone(), introTo, e * 0.12 + 0.02); controls.target.lerp(new THREE.Vector3(0, 0.6, 0), 0.08);
@@ -680,5 +759,6 @@ if (!params.get('test')) renderer.setAnimationLoop(() => frame());
 // draw the wall and roof textures ahead of time, one per idle moment, so the first drag never stalls
 ['brick', 'siding', 'stucco', 'shingle', 'terracotta', 'ashlar', 'concrete', 'asphalt', 'wood', 'moss'].forEach((n, k) => setTimeout(() => tex(n), 1500 + k * 260));
 hud();
-startScreen();
+titleScreen();
+{ const next = sessionStorage.getItem('tidetown.next'); sessionStorage.removeItem('tidetown.next'); if (next === 'play' && saved) { $('island-name').value = islandName; begin(); } }
 requestAnimationFrame(() => setTimeout(() => $('loader').classList.add('done'), 300));

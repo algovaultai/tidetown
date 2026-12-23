@@ -69,7 +69,7 @@ Push to `main` and the GitHub Actions workflow publishes the game to GitHub Page
 
 ## Roadmap
 
-- Island Pass (optional, one-time purchase): new islands, landmarks like the pagoda and golden hall, more save slots, photo mode
+- Island Pass (optional, one-time purchase, settings in `src/pass.js`): bridges to four islands, unlimited worlds, your own island shapes, two landmarks, photo mode. Checkout is not connected yet. Next: building on the other islands
 - Festivals, trade boats and more crops
 
 The core game stays free and open source.
